@@ -104,7 +104,7 @@ def list_backups() -> list[str]:
 
 
 def read_backup(name: str) -> tuple[bool, str]:
-    if not re.fullmatch(r"direwolf\.conf\.[0-9]{8}-[0-9]{6}", name):
+    if not re.fullmatch(r"direwolf\.conf\.[0-9]{8}-[0-9]{6}(?:-[0-9]{1,3})?", name):
         return False, "Invalid backup name."
     proc = run(["sudo", "-n", HELPER, "read-backup", name], timeout=10)
     if proc.returncode != 0:

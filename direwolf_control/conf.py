@@ -210,9 +210,9 @@ def mask_iglogin(text: str) -> str:
             ending = "\n"
             body = body[:-1]
         stripped = body.lstrip()
-        if stripped.upper().startswith("IGLOGIN") and not stripped.startswith("#"):
-            # Keep leading whitespace and the directive and callsign.
-            match = re.match(r"^(\s*IGLOGIN\s+\S+\s+)(\S+)(.*)$", body, re.I)
+        candidate = stripped[1:].lstrip() if stripped.startswith("#") else stripped
+        if candidate.upper().startswith("IGLOGIN"):
+            match = re.match(r"^(\s*#?\s*IGLOGIN\s+\S+\s+)(\S+)(.*)$", body, re.I)
             if match:
                 body = match.group(1) + "********" + match.group(3)
         out.append(body + ending)

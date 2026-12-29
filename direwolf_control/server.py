@@ -8,7 +8,6 @@ import ipaddress
 import json
 import os
 import re
-import secrets
 import socket
 import sys
 import threading
@@ -16,7 +15,7 @@ import time
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlparse
 
 from . import ax25, conf, system
 from .auth import RateLimit, Sessions, hash_password, load_env, verify_password, write_env
@@ -41,6 +40,8 @@ PACKET_RE = re.compile(r"\[[^\]]+\]\s+\S+>")
 sessions = Sessions()
 limiter = RateLimit()
 settings: dict[str, str] = {}
+SSE_LIMIT = 4
+sse_slots = threading.BoundedSemaphore(SSE_LIMIT)
 
 
 def client_allowed(addr: str) -> bool:
@@ -55,11 +56,16 @@ def client_allowed(addr: str) -> bool:
 
 def reload_settings() -> None:
     global settings
-    settings = load_env(ENV_PATH)
-    # systemd EnvironmentFile already injects values; file wins if readable.
+    loaded = load_env(ENV_PATH)
+    merged = dict(settings)
+    # The env file is root-only. The service user cannot read it, so systemd's
+    # EnvironmentFile supplies the startup values. Keep those if the file is unreadable.
     for key in ("DIREWOLF_CONF", "BIND", "PORT", "PASSWORD_HASH"):
-        if key not in settings and key in os.environ:
-            settings[key] = os.environ[key]
+        if key in loaded:
+            merged[key] = loaded[key]
+        elif key not in merged and key in os.environ:
+            merged[key] = os.environ[key]
+    settings = merged
 
 
 def conf_path() -> str:
@@ -71,8 +77,9 @@ def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "DirewolfControl/0.1"
+    server_version = "DirewolfControl/0.1.1"
     sys_version = ""
+    timeout = 30
 
     def log_message(self, fmt: str, *args) -> None:
         sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
@@ -137,7 +144,12 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def _read_json(self) -> dict | None:
-        length = int(self.headers.get("Content-Length", "0") or "0")
+        raw_length = self.headers.get("Content-Length", "0") or "0"
+        try:
+            length = int(raw_length)
+        except ValueError:
+            self._json({"error": "The request length is invalid."}, 400)
+            return None
         if length < 0 or length > MAX_BODY:
             self._json({"error": "The request is too large."}, 413)
             return None
@@ -256,8 +268,10 @@ class Handler(BaseHTTPRequestHandler):
             self._change_password(data)
             return
         if path == "/api/wizard/complete":
-            mark_setup_complete()
-            self._json({"ok": True})
+            self._json({
+                "error": "Setup is marked complete only after the configuration is saved.",
+                "setup_complete": setup_complete(),
+            }, 409)
             return
         if path == "/api/backup/preview":
             name = str(data.get("name", ""))
@@ -297,6 +311,10 @@ class Handler(BaseHTTPRequestHandler):
         if data is None:
             return
         password = str(data.get("password", ""))
+        if len(password) > 256:
+            limiter.fail(ip)
+            self._json({"error": "That password is not correct."}, 401)
+            return
         stored = settings.get("PASSWORD_HASH", "")
         if not stored or not verify_password(password, stored):
             limiter.fail(ip)
@@ -304,6 +322,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": "That password is not correct."}, 401)
             return
         limiter.clear(ip)
+        sessions.drop(self._cookie_token())
         token, csrf = sessions.create()
         cookie = f"dwctl_session={token}; HttpOnly; SameSite=Strict; Path=/"
         self._json({"ok": True, "csrf": csrf, "setup_complete": setup_complete()}, headers={"Set-Cookie": cookie})
@@ -380,6 +399,7 @@ class Handler(BaseHTTPRequestHandler):
         if not ok:
             self._json({"error": friendly_conf_error(message)}, 500)
             return
+        mark_setup_complete()
         state = system.unit_state()
         self._json({
             "ok": True,
@@ -411,8 +431,14 @@ class Handler(BaseHTTPRequestHandler):
             if value is None:
                 replacements[directive] = None
             elif isinstance(value, list) and all(isinstance(v, str) for v in value):
+                if any(("\n" in v or "\r" in v or "\x00" in v) for v in value):
+                    self._json({"error": "A form line cannot contain a line break."}, 400)
+                    return
                 replacements[directive] = value
             elif isinstance(value, str):
+                if "\n" in value or "\r" in value or "\x00" in value:
+                    self._json({"error": "A form line cannot contain a line break."}, 400)
+                    return
                 replacements[directive] = [value] if value.strip() else None
             else:
                 self._json({"error": f"Invalid value for {directive}."}, 400)
@@ -485,10 +511,23 @@ class Handler(BaseHTTPRequestHandler):
         if proc.returncode != 0:
             self._json({"error": "The password could not be saved. Ask an administrator to run direwolf-control set-password."}, 500)
             return
-        reload_settings()
-        self._json({"ok": True, "message": "Password updated."})
+        settings["PASSWORD_HASH"] = hashed
+        sessions.drop_all()
+        self._json(
+            {"ok": True, "message": "Password updated. Sign in again with the new password."},
+            headers={"Set-Cookie": "dwctl_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"},
+        )
 
     def _events(self) -> None:
+        if not sse_slots.acquire(blocking=False):
+            self._json({"error": "Too many live log connections are open. Close another tab and try again."}, 429)
+            return
+        try:
+            self._events_open()
+        finally:
+            sse_slots.release()
+
+    def _events_open(self) -> None:
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store")
