@@ -373,6 +373,89 @@ def write_bpq() -> int:
     return 0
 
 
+
+def bbs_stats() -> int:
+    """Return read-only LinBPQ BBS stats (MHSave, Mail message count, KISS TCP link, recent BBS log) as JSON."""
+    import json
+    import subprocess
+
+    base = BPQ_CONF.parent
+    result: dict = {
+        "installed": base.is_dir() and not _is_symlink(base),
+        "mheard_raw": "",
+        "mail_count": 0,
+        "dirmes_present": False,
+        "kiss_tcp_established": False,
+        "bbs_log": [],
+    }
+    if result["installed"]:
+        mh = base / "MHSave.txt"
+        if mh.exists() and not _is_symlink(mh):
+            try:
+                result["mheard_raw"] = _read_regular(mh).decode("utf-8", "replace")[:65536]
+            except OSError:
+                pass
+        dirmes = base / "DIRMES.SYS"
+        if dirmes.exists() and not _is_symlink(dirmes):
+            result["dirmes_present"] = True
+        mail_dir = base / "Mail"
+        if mail_dir.is_dir() and not _is_symlink(mail_dir):
+            try:
+                count = 0
+                for entry in mail_dir.iterdir():
+                    if entry.name.startswith("m_") and entry.name.endswith(".mes") and not _is_symlink(entry) and entry.is_file():
+                        count += 1
+                result["mail_count"] = count
+            except OSError:
+                pass
+        logs_dir = base / "logs"
+        if logs_dir.is_dir() and not _is_symlink(logs_dir):
+            try:
+                bbs_logs = sorted(
+                    (p for p in logs_dir.iterdir() if p.name.startswith("log_") and p.name.endswith("_BBS.txt") and not _is_symlink(p) and p.is_file()),
+                    key=lambda p: p.name,
+                    reverse=True,
+                )
+                if bbs_logs:
+                    raw = _read_regular(bbs_logs[0]).decode("utf-8", "replace")
+                    lines = [ln for ln in raw.splitlines() if ln.strip()][-20:]
+                    result["bbs_log"] = lines
+            except OSError:
+                pass
+
+    kiss_port = "8001"
+    if BPQ_CONF.exists() and not _is_symlink(BPQ_CONF):
+        try:
+            text = _read_regular(BPQ_CONF).decode("utf-8", "replace")
+            in_port = False
+            is_kiss = False
+            for raw in text.splitlines():
+                u = raw.split(";", 1)[0].strip().upper().replace(" ", "")
+                if u == "PORT":
+                    in_port, is_kiss = True, False
+                elif u == "ENDPORT":
+                    in_port = False
+                elif in_port and u == "PROTOCOL=KISS":
+                    is_kiss = True
+                elif in_port and is_kiss and u.startswith("TCPPORT="):
+                    val = u.split("=", 1)[1]
+                    if val.isdigit():
+                        kiss_port = val
+        except OSError:
+            pass
+    try:
+        proc = subprocess.run(["/usr/bin/ss", "-tn", "state", "established"], text=True, errors="replace", capture_output=True, timeout=5, check=False)
+        for line in proc.stdout.splitlines():
+            if f"127.0.0.1:{kiss_port}" in line:
+                result["kiss_tcp_established"] = True
+                break
+    except (subprocess.TimeoutExpired, OSError):
+        pass
+
+    print(json.dumps(result))
+    return 0
+
+
 def main() -> int:
     """Dispatch only the exact commands and argument counts this helper supports."""
     if os.geteuid() != 0:
@@ -399,6 +482,8 @@ def main() -> int:
         return read_bpq()
     if cmd == "write-bpq" and not extra:
         return write_bpq()
+    if cmd == "bbs-stats" and not extra:
+        return bbs_stats()
     print("Unknown command.", file=sys.stderr)
     return 2
 

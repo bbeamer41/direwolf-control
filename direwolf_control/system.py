@@ -411,3 +411,23 @@ def tcp_reachable(host: str, port: int, timeout: float = 1.5) -> bool:
             return True
     except OSError:
         return False
+
+
+def bbs_stats() -> dict:
+    """Read LinBPQ BBS stats via the root helper. Strictly read-only."""
+    import json
+    proc = helper("bbs-stats", timeout=10)
+    if proc.returncode != 0:
+        return {
+            "installed": False,
+            "mheard_raw": "",
+            "mail_count": 0,
+            "dirmes_present": False,
+            "kiss_tcp_established": False,
+            "bbs_log": [],
+        }
+    try:
+        data = json.loads(proc.stdout)
+        return data if isinstance(data, dict) else {}
+    except ValueError:
+        return {}
