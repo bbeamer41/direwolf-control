@@ -26,7 +26,7 @@ The steps above leave these directories in place:
 | Directory | Contents |
 | --- | --- |
 | `/etc/direwolf-control` | The dashboard password hash and settings, and possibly the initial password. |
-| `/var/lib/direwolf-control` | Configuration backups, the setup-complete marker, and the AI helper settings and optional token. |
+| `/var/lib/direwolf-control` | Configuration backups, the setup-complete marker, and the AI helper settings and optional token, and the on-air responder settings. |
 
 Keep them if you might reinstall the dashboard. To delete them permanently:
 

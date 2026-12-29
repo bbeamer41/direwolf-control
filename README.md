@@ -44,6 +44,7 @@ The installer does not start Dire Wolf, and it does not transmit anything.
 - Edit beacon, digipeater, and internet gateway settings.
 - Send an APRS message after explicitly authorizing the transmission.
 - Ask an optional local AI helper, powered by Ollama, to explain your station or suggest a configuration change for you to review.
+- Let an optional on-air responder answer APRS messages received over the radio with short AI replies. It is off by default and starts in dry-run.
 
 ## Documentation
 
@@ -57,6 +58,7 @@ The installer does not start Dire Wolf, and it does not transmit anything.
 | [Beacons, digipeaters, and iGates](docs/beacons-digipeater-igate.md) | How these features work, recommended settings, and operating rules |
 | [Troubleshooting](docs/troubleshooting.md) | Common problems and fixes |
 | [AI helper](docs/ai-assistant.md) | Optional local AI help with Ollama: setup, models, and limits |
+| [On-air AI responder](docs/on-air-responder.md) | Short AI replies to APRS messages received over the radio, dry-run first |
 | [Glossary](docs/glossary.md) | Terms explained |
 
 | For administrators and developers | |

@@ -90,6 +90,18 @@ Most routes call `system.py`, which runs commands as argument lists. No command 
 
 The browser reads the event stream with `fetch` and writes each piece with `textContent`.
 
+## On-air responder
+
+`direwolf_control/responder.py` runs a background thread. When the mode is not Off and Dire Wolf is running, it connects to Dire Wolf's local KISS TCP port, decodes KISS frames and AX.25 UI frames with `direwolf_control/ax25.py`, and passes APRS messages to the filters. Replies come from the Ollama model configured for the AI helper. The only transmit path is `Responder._transmit`, which refuses unless the mode is Live. Simulations always run as dry-run.
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/responder` | Mode, settings, connection state, and the responder log. |
+| `POST /api/responder/settings` | Save responder settings. Cannot change the mode. CSRF required. |
+| `POST /api/responder/mode` | Change mode. Live requires the confirmation sentence and Dire Wolf running. CSRF required. |
+| `POST /api/responder/off` | Kill switch. Sets the mode to Off. CSRF required. |
+| `POST /api/responder/simulate` | Run a typed message through the filters and model as a dry run. Never transmits. CSRF required. |
+
 ## Live logs
 
 `GET /api/events` starts `journalctl -u direwolf -f` and streams each line as a Server-Sent Event. `classify_log` marks likely packets and extracts audio levels. At most four streams can be open at once. When the browser disconnects and a write fails, the journal process is stopped.

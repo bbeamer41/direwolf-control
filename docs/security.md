@@ -160,6 +160,14 @@ The AI helper sends text to Ollama and displays the reply as plain text. Model o
 
 Context sent to Ollama includes the configuration with APRS-IS passcodes removed, health check results, and recent log lines. AI requests are limited to 20 per 5 minutes, and at most two answers can stream at once.
 
+## On-air responder
+
+The [on-air responder](on-air-responder.md) can transmit automatically, so it is off by default. Live mode requires Dire Wolf to be running and the typed sentence "I am the control operator and authorize automatic transmissions". A saved Live mode is changed to Dry-run when the dashboard starts. Dry-run and simulations never call the transmit path, and the transmit function itself refuses to send unless the mode is Live.
+
+Radio messages are untrusted input. The responder quotes the received text as a question for the model. It gives the model only the responder callsign, the operator's short station description, and the time. It has no tools and cannot reach configuration, control, or transmit endpoints other than its own Live transmit path. Replies are reduced to printable ASCII, limited to 67 characters, and withheld if they contain rude language or look encoded.
+
+Rate limits, duplicate detection, and filters reduce unwanted replies and reply loops. The responder endpoints require a signed-in session, and changes require the CSRF token.
+
 ## APRS-IS passcodes and backups
 
 - The dashboard masks the passcode on `IGLOGIN` lines, including commented lines, in the editor and in diffs.

@@ -169,6 +169,17 @@ When the helper is on, **Explain** buttons appear next to health check problems,
 
 The helper cannot start Dire Wolf, save settings, or transmit. It can be wrong, so read every diff before saving.
 
+## On-air responder
+
+The **On-air responder** can answer APRS messages sent to your station over the radio with a short reply from the AI model. See the [responder guide](on-air-responder.md).
+
+- **Mode**: **Off** by default, **Dry-run** to log replies without sending anything, or **Live** to transmit. Live needs Dire Wolf running and a typed confirmation.
+- **Settings**: the responder callsign, reply path, rate limits, allowlist, blocklist, and a short description of the station.
+- **Simulate a received message**: test the model and filters without the radio. It never transmits.
+- **Responder log**: each message, the reply, and whether it was sent, kept as a dry run, or skipped and why.
+
+While Live is on, a red bar at the top of every page has a **Turn responder off** button.
+
 ## Sign out
 
 Select **Sign out** when you finish, especially on a shared device. A session also ends after one hour without activity, or 12 hours after signing in.

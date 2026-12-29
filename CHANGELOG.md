@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.1 - 2026-12-29
+
+- Added an on-air AI responder that answers APRS messages received over the radio with short replies from the Ollama model. It is off by default.
+- The responder listens to Dire Wolf's local KISS TCP port, decodes AX.25 UI frames, and answers messages addressed to the responder callsign.
+- Added Off, Dry-run, and Live modes. Dry-run logs what would be sent and transmits nothing, including acknowledgments. Live requires a typed confirmation and Dire Wolf running. A saved Live mode returns as Dry-run after a restart.
+- Added a kill switch bar on every page while Live is on.
+- Replies are limited to 67 printable ASCII characters. Nothing is sent if the model fails or times out, or if the reply fails the content check.
+- Added filters for the station's own messages, acknowledgments, telemetry, internet-gated and third-party traffic, and bot queries, plus duplicate detection, per-station and hourly limits, and optional allowlists and blocklists.
+- The model receives the radio message only as a quoted question, plus the responder callsign, an optional station description, and the time.
+- Added a simulation box that tests the model and filters without transmitting, a responder log, and a health check item.
+- Fixed AI helper answers timing out after 30 seconds when a longer timeout was configured.
+- Moved inline styles into the stylesheet, removing content security policy violations.
+- Added the on-air responder guide.
+
 ## 0.2.0 - 2026-12-29
 
 - Added an optional AI helper that connects to Ollama on this computer or another computer on the local network or Tailscale. It is off by default.

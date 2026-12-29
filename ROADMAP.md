@@ -2,7 +2,7 @@
 
 This is the plan going forward. Each milestone ships as its own GitHub release, with docs updated in the same release. Anything that transmits, restarts a running Dire Wolf, or applies a changed live config happens only with the station owner watching and saying go.
 
-Current release: **v0.2.0** (dashboard, setup wizard, health check, config editor with diff and backups, hardening pass, full docs, optional local AI helper).
+Current release: **v0.2.1** (adds the on-air AI responder, off by default and dry-run first).
 
 ## v0.2 — Local AI helper (released)
 
@@ -12,8 +12,20 @@ Goal: optional help from an AI model that runs on your own computer or network, 
 - Address guard that allows only this computer, private networks, and Tailscale.
 - Chat panel with streamed answers, Explain buttons, and configuration suggestions that only open the normal diff preview.
 - Health check item for the AI helper.
-- v0.2.1: on-air AI responder (dry-run first).
-- v0.2.2: MCP server for AI agents — read tools (status, health, devices, masked config, logs, validate/diff) plus propose-only write tools; config saves, start/stop/restart, and any transmission become pending requests the operator approves in the dashboard; per-agent scoped, revocable tokens.
+
+## v0.2.1 — On-air AI responder (released)
+
+- Background KISS listener that picks APRS messages addressed to the responder callsign.
+- Short AI replies of at most 67 characters, with acknowledgments in Live mode.
+- Off, Dry-run, and Live modes. Live needs a typed confirmation and Dire Wolf running, and a kill switch is shown on every page while Live.
+- Filters, rate limits, duplicate detection, allowlist and blocklist, and a content check.
+- Simulation box for testing without the radio, a responder log, and a health check item.
+- Fixed the AI helper timing out after 30 seconds when the configured timeout is longer.
+- Moved inline styles into the stylesheet so the content security policy no longer blocks them.
+
+## v0.2.2 — MCP server (next)
+
+- MCP server for AI agents — read tools (status, health, devices, masked config, logs, validate/diff) plus propose-only write tools; config saves, start/stop/restart, and any transmission become pending requests the operator approves in the dashboard; per-agent scoped, revocable tokens.
 
 ## v0.3 — First receive (supervised, no transmit)
 
