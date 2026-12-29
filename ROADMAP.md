@@ -2,7 +2,7 @@
 
 The main goal is a **packet BBS station**: Dire Wolf is the TNC (the software modem), LinBPQ runs the node and the BBS on top of it, and Direwolf Control is the friendly dashboard that sets it all up and keeps an eye on it. Ease of setup for a newcomer comes first.
 
-Each milestone ships as its own GitHub release, with docs updated in the same release. Anything that transmits, restarts a running Dire Wolf or LinBPQ, or applies a changed live config happens only with the station owner watching and saying go.
+Each milestone ships as its own GitHub release, with docs updated in the same release. Patch releases (0.x.y) are fine whenever needed between milestones, for fixes or small features, for example 0.3.1 or 0.3.2. Anything that transmits, restarts a running Dire Wolf or LinBPQ, or applies a changed live config happens only with the station owner watching and saying go.
 
 ## Done
 
