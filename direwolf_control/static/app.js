@@ -238,6 +238,8 @@ function connectLogs() {
       div.appendChild(explain);
     }
     log.appendChild(div);
+    // Keep the page responsive during long sessions by dropping the oldest lines.
+    while (log.childElementCount > 1000) log.removeChild(log.firstElementChild);
     log.scrollTop = log.scrollHeight;
     if (data.level && typeof data.level.rec === "number") {
       const pct = Math.max(0, Math.min(100, data.level.rec));

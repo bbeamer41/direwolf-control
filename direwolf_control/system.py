@@ -19,14 +19,21 @@ UNIT = "direwolf.service"
 
 def run(args: list[str], timeout: float = 8, input_text: str | None = None) -> subprocess.CompletedProcess:
     """Run a command from an argument list without a shell, capturing its output and enforcing a timeout."""
-    return subprocess.run(
-        args,
-        input=input_text,
-        text=True,
-        capture_output=True,
-        timeout=timeout,
-        check=False,
-    )
+    try:
+        return subprocess.run(
+            args,
+            input=input_text,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(args, 124, "", f"{Path(args[0]).name} did not finish in time.")
+    except OSError as exc:
+        return subprocess.CompletedProcess(args, 127, "", f"Could not run {Path(args[0]).name}: {exc.strerror or exc}")
 
 
 def direwolf_installed() -> bool:

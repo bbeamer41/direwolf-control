@@ -13,9 +13,11 @@ import ipaddress
 import json
 import os
 import re
+import select
 import socket
 import sys
 import threading
+from urllib.parse import urlsplit
 import time
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -93,7 +95,7 @@ def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 
 class Handler(BaseHTTPRequestHandler):
     """Handle browser and API requests for one connection."""
-    server_version = "DirewolfControl/0.3.3"
+    server_version = "DirewolfControl/0.3.4"
     sys_version = ""
     timeout = 30
 
@@ -376,8 +378,26 @@ class Handler(BaseHTTPRequestHandler):
             return
         self._send(200, target.read_bytes(), content_type)
 
+    def _cross_site_login(self) -> bool:
+        """Reject a sign-in sent by a page on another site (login CSRF)."""
+        site = self.headers.get("Sec-Fetch-Site", "").strip().lower()
+        if site and site not in {"same-origin", "none"}:
+            return True
+        origin = self.headers.get("Origin", "").strip()
+        if origin and origin.lower() != "null":
+            host = self.headers.get("Host", "").strip().lower()
+            try:
+                origin_host = urlsplit(origin).netloc.lower()
+            except ValueError:
+                return True
+            return not host or origin_host != host
+        return origin.lower() == "null"
+
     def _login(self) -> None:
         """Verify the dashboard password and issue a new session cookie."""
+        if self._cross_site_login():
+            self._json({"error": "Sign in from the dashboard page itself."}, 403)
+            return
         ip = self._peer()
         if limiter.blocked(ip):
             self._json({"error": "Too many failed sign-in attempts. Wait five minutes and try again."}, 429)
@@ -517,12 +537,12 @@ class Handler(BaseHTTPRequestHandler):
             if value is None:
                 replacements[directive] = None
             elif isinstance(value, list) and all(isinstance(v, str) for v in value):
-                if any(("\n" in v or "\r" in v or "\x00" in v) for v in value):
+                if any(has_line_break(v) for v in value):
                     self._json({"error": "A form line cannot contain a line break."}, 400)
                     return
                 replacements[directive] = value
             elif isinstance(value, str):
-                if "\n" in value or "\r" in value or "\x00" in value:
+                if has_line_break(value):
                     self._json({"error": "A form line cannot contain a line break."}, 400)
                     return
                 replacements[directive] = [value] if value.strip() else None
@@ -626,6 +646,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Accel-Buffering", "no")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
         self.end_headers()
         stop = threading.Event()
         try:
@@ -644,6 +666,8 @@ class Handler(BaseHTTPRequestHandler):
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             bufsize=1,
         )
         try:
@@ -652,6 +676,14 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
             last_beat = time.time()
             while not stop.is_set():
+                # Wake up regularly even when Dire Wolf is quiet, so a closed browser
+                # tab is noticed by the keepalive and its connection slot is released.
+                ready, _, _ = select.select([proc.stdout], [], [], 15)
+                if not ready:
+                    self.wfile.write(b": keepalive\n\n")
+                    self.wfile.flush()
+                    last_beat = time.time()
+                    continue
                 line = proc.stdout.readline()
                 if line == "":
                     if proc.poll() is not None:
@@ -671,6 +703,9 @@ class Handler(BaseHTTPRequestHandler):
                 proc.wait(timeout=2)
             except Exception:
                 proc.kill()
+                proc.wait()
+            if proc.stdout is not None:
+                proc.stdout.close()
 
 
     # ------------------------------------------------------------ AI helper
@@ -752,6 +787,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Accel-Buffering", "no")
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
         self.end_headers()
 
         def event(name: str, payload: dict) -> None:
@@ -934,6 +970,14 @@ class Handler(BaseHTTPRequestHandler):
 
 
 
+
+
+LINE_BREAKS = "\n\r\x00\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
+
+
+def has_line_break(value: str) -> bool:
+    """True if a single form line contains any character that starts a new line."""
+    return any(ch in LINE_BREAKS for ch in value)
 
 
 def recent_log_lines(count: int = 40) -> list[str]:
