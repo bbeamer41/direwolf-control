@@ -197,19 +197,24 @@ class KissDecoder:
         self._buf = bytearray()
         self._in_frame = False
         self._escape = False
+        self._overflow = False
 
     def feed(self, data: bytes) -> list[tuple[int, bytes]]:
-        """Add received bytes and return complete (command, payload) frames."""
+        """Add received bytes and return complete (command, payload) frames.
+
+        Frames longer than max_frame are dropped rather than delivered truncated.
+        """
         frames = []
         for byte in data:
             if byte == FEND:
-                if self._in_frame and self._buf:
+                if self._in_frame and self._buf and not self._overflow:
                     frames.append((self._buf[0], bytes(self._buf[1:])))
                 self._buf = bytearray()
                 self._in_frame = True
                 self._escape = False
+                self._overflow = False
                 continue
-            if not self._in_frame:
+            if not self._in_frame or self._overflow:
                 continue
             if self._escape:
                 if byte == TFEND:
@@ -222,6 +227,8 @@ class KissDecoder:
                 continue
             if len(self._buf) < self.max_frame:
                 self._buf.append(byte)
+            else:
+                self._overflow = True
         return frames
 
 
