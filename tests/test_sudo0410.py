@@ -182,6 +182,7 @@ class SelfTestTests(unittest.TestCase):
                 "read-conf": "OK\nprivate configuration\n",
                 "read-bpq": "LIVE\nprivate bpq\n",
                 "bbs-stats": "{}",
+                "check-ai-key": "MISSING",
                 "holders": "",
                 "list-backups": "".join(b + "\n" for b in backups),
             }
@@ -198,7 +199,9 @@ class SelfTestTests(unittest.TestCase):
             return result(2, err="The PacketBeam helper does not support the command")
 
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(selftest, "_call", side_effect=fake), \
+        with tempfile.TemporaryDirectory() as etc, \
+                mock.patch.dict(os.environ, {"PACKETBEAM_ENV": os.path.join(etc, "control.env")}), \
+                mock.patch.object(selftest, "_call", side_effect=fake), \
                 mock.patch.object(selftest, "check_helper_files", side_effect=lambda r: (r.ok("files"), True)[1]), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             report = selftest.run_checks()

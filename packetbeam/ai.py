@@ -584,12 +584,34 @@ def load_settings(state_dir: Path) -> dict:
             values["timeout"] = data["timeout"]
         if isinstance(data.get("thinking"), bool):
             values["thinking"] = data["thinking"]
+        if "provider" in data or "connections" in data:
+            from . import cloud_ai
+            values["connections"] = cloud_ai.clean_connections(data.get("connections"))
+            cid = data.get("active_connection")
+            known = {c["id"] for c in values["connections"]}
+            values["active_connection"] = cid if isinstance(cid, str) and cid in known else ""
+            values["provider"] = "openai-compatible" if data.get("provider") == "openai-compatible" else "ollama"
+            if values["provider"] == "openai-compatible" and not values["active_connection"]:
+                # Never fall back to sending questions through a different AI source.
+                values["enabled"] = False
     return values
 
 
 def validate_settings(data: dict, current: dict) -> dict:
     """Validate submitted settings and merge them with the current ones."""
-    values = dict(current)
+    import copy
+    values = copy.deepcopy(current)
+    provider = data.get("provider", current.get("provider", "ollama"))
+    if provider not in ("ollama", "openai-compatible"):
+        raise AIError("Unknown AI provider. Choose Ollama or one of your saved AI connections.", 400)
+    if "provider" in data or "active_connection" in data:
+        from . import cloud_ai
+        values.setdefault("connections", [])
+        values.setdefault("active_connection", "")
+        values["provider"] = provider
+        if "active_connection" in data:
+            cid = data["active_connection"]
+            values["active_connection"] = cloud_ai.find(values, cid)["id"] if cid else ""
     if "backend" in data and data["backend"] != "ollama":
         raise AIError("The AI helper uses Ollama only. Reload the page and try again.", 400)
     if "enabled" in data:
@@ -616,7 +638,12 @@ def validate_settings(data: dict, current: dict) -> dict:
         if not isinstance(data["thinking"], bool):
             raise AIError("The Thinking setting must be true or false.", 400)
         values["thinking"] = data["thinking"]
-    if values["enabled"] and not values["model"]:
+    if values.get("provider") == "openai-compatible":
+        from . import cloud_ai
+        cloud_ai.selected(values)
+        if values["enabled"]:
+            cloud_ai.validate_ready(values, require_credentials=False)
+    elif values["enabled"] and not values["model"]:
         raise AIError("Choose a model before turning the AI helper on.", 400)
     return values
 
@@ -638,6 +665,14 @@ def save_settings(state_dir: Path, values: dict) -> None:
         Path(state_dir).mkdir(parents=True, exist_ok=True)
         clean = {key: values[key] for key in ("enabled", "url", "model", "timeout")}
         clean["thinking"] = values.get("thinking") is True
+        if "provider" in values or "connections" in values:
+            from . import cloud_ai
+            clean["provider"] = "openai-compatible" if values.get("provider") == "openai-compatible" else "ollama"
+            connections = cloud_ai.clean_connections(values.get("connections"))
+            # Only these non-secret fields are ever written to the AI settings.
+            clean["connections"] = [{k: c[k] for k in ("id", "name", "preset", "url", "model")} for c in connections]
+            cid = values.get("active_connection")
+            clean["active_connection"] = cid if any(c["id"] == cid for c in connections) else ""
         _write_private(settings_path(state_dir), (json.dumps(clean, indent=2) + "\n").encode("utf-8"))
 
 

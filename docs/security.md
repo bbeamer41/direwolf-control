@@ -159,7 +159,13 @@ The address guard prevents this:
 
 The optional access token is stored in `/var/lib/packetbeam/ai-token`, mode `0600`, owned by `direwolfctl`. It is never sent back to the browser, never stored in `ai.json`, and never logged. The other AI settings are in `/var/lib/packetbeam/ai.json`, also mode `0600`.
 
-The AI helper sends text to Ollama and displays the reply as plain text. Model output is never treated as HTML. The helper has no tools, so it cannot call dashboard actions. Suggested configuration lines go only to the normal diff preview and are never saved automatically.
+You can also add OpenAI-compatible connections. These may connect to public internet addresses as well as local servers; link-local and reserved addresses remain blocked. Their connections are also pinned to the checked address, and redirects are not followed. The dashboard warns when an HTTP address outside your local network would send data unencrypted.
+
+API keys for these connections are stored by connection id in `/etc/packetbeam/ai-api-keys.json`, mode `0600`, owned by `direwolfctl`. Only the root helper writes this file. The `/etc/packetbeam` directory is `root:direwolfctl`, mode `0710`: the service account can reach its own key file but cannot list the directory, and the other files in it remain readable only by root. The dashboard returns at most the last four characters of a key. Keys are removed when their connection is removed and are never written to backups.
+
+When a cloud connection is active, questions, station information and packet text are sent to that provider, which may charge for each request. Health checks do not send requests to these connections.
+
+The AI helper sends text to Ollama or the selected connection and displays the reply as plain text. Model output is never treated as HTML. The helper has no tools, so it cannot call dashboard actions. Suggested configuration lines go only to the normal diff preview and are never saved automatically.
 
 Context sent to Ollama includes the configuration with APRS-IS passcodes removed, health check results, and recent log lines. AI requests are limited to 20 per 5 minutes, and at most two answers can stream at once.
 

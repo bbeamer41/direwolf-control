@@ -38,6 +38,7 @@ packetbeam.service  (user: direwolfctl)
 | `packetbeam/system.py` | Commands and system information: services, audio, USB, serial devices, ports. |
 | `packetbeam/selftest.py` | Checks the service account's sudo permissions without changing anything. |
 | `packetbeam/ai.py` | Optional Ollama client: address guard, settings, token storage, streaming chat, context, and suggestion parsing. |
+| `packetbeam/cloud_ai.py` | Optional OpenAI-compatible AI connections, private API key storage, model lists, and chat. |
 | `packetbeam/ax25.py` | Building AX.25 UI frames and wrapping them for KISS. |
 | `packetbeam/static/` | The browser interface: `index.html`, `app.css`, `app.js`. |
 | `packetbeam/__init__.py` | Package version. |
@@ -135,6 +136,7 @@ python3 scripts/check_links.py
 | `tests/test_sudo0410.py` | Sudo rules, permission self-test, backup restrictions, and sudo errors. |
 | `tests/test_http.py` | A local test server: login, CSRF, logout, saving, service confirmation, and sending. |
 | `tests/test_ai.py` | The AI address guard, settings, token handling, context masking, suggestion previews, and streaming against a mock Ollama server. |
+| `tests/test_cloud_ai.py` | OpenAI-compatible connections, key storage and leaks, errors, reasoning, and parameter fallbacks against a mock server. |
 
 The tests mock service actions and use temporary files. They must never start the real Dire Wolf service or write to the real configuration.
 

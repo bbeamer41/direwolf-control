@@ -229,6 +229,29 @@ ln -sfn packetbeam "$BIN/direwolf-control"
 install "${OWN_ROOT[@]}" -m 0644 "$ROOT/deploy/packetbeam.service" "$UNIT_DIR/packetbeam.service"
 
 install -d "${OWN_ROOT[@]}" -m 0750 "$ETC"
+if [ -L "$ETC" ]; then
+  echo "Cannot install PacketBeam: $ETC is a symbolic link. Replace it with a real directory and run sudo ./install.sh again." >&2
+  exit 1
+fi
+# The service account may enter this directory to read its own API key file.
+# It cannot list the directory. Other files here remain private to root.
+if [ "${#OWN_ROOT[@]}" -gt 0 ]; then
+  for private in "$ETC/control.env" "$ETC/initial-password" "$ETC/linbpq-sysop-password"; do
+    if [ -f "$private" ] && [ ! -L "$private" ]; then
+      chmod 0600 "$private"
+    fi
+  done
+  chgrp direwolfctl "$ETC"
+  chmod 0710 "$ETC"
+  if [ -L "$ETC/ai-api-keys.json" ]; then
+    echo "Cannot install PacketBeam: $ETC/ai-api-keys.json is a symbolic link. Replace it with a regular file and run sudo ./install.sh again." >&2
+    exit 1
+  fi
+  if [ -f "$ETC/ai-api-keys.json" ]; then
+    chown direwolfctl:direwolfctl "$ETC/ai-api-keys.json"
+    chmod 0600 "$ETC/ai-api-keys.json"
+  fi
+fi
 install -d "${OWN_STATE[@]}" -m 0750 "$STATE"
 
 # Remove leftover secrets from the retired second AI backend in 0.3.1.

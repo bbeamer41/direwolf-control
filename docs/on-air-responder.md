@@ -1,6 +1,8 @@
 # On-air AI responder
 
-The **on-air responder** answers APRS messages that arrive over the radio with a short reply written by your AI model. It uses the same Ollama server and model as the [AI helper](ai-assistant.md).
+The responder uses the **Active AI source** chosen on the AI helper page. With a cloud connection, the received message text used to draft a reply is sent to that provider. See [AI helper](ai-assistant.md#openai-compatible-connections).
+
+The **on-air responder** answers APRS messages that arrive over the radio with a short reply written by your AI model. It uses the same AI source and model as the [AI helper](ai-assistant.md).
 
 It is **off by default**. When you want to try it, start with **Dry-run**, which shows what it would reply and never transmits.
 
@@ -50,7 +52,7 @@ If the dashboard restarts while Live is on, the responder comes back in **Dry-ru
 | Blocklist | empty | These callsigns are never answered. |
 | About this station | empty | Up to 300 characters that the model may use, for example "Home station in your town." Do not put passwords, passcodes, or private details here. |
 
-The model and Ollama address come from the AI helper settings. The AI helper does not have to be turned on for the responder, but a model must be selected. The responder always turns thinking off, even if **Thinking** is on for the dashboard chat, and removes any reasoning from replies before sending them. See [Thinking models](ai-assistant.md#thinking-models).
+The model and AI source come from the AI helper settings. The AI helper does not have to be turned on for the responder, but a model must be selected. The responder always turns thinking off, even if **Thinking** is on for the dashboard chat, and removes any reasoning from replies before sending them. See [Thinking models](ai-assistant.md#thinking-models).
 
 ## Messages it ignores
 
@@ -88,7 +90,7 @@ Before a reply is used, it is cleaned and checked. Replies with rude language, o
 
 You can test without a radio:
 
-1. On the **AI helper** page, make sure the Ollama address and model are set.
+1. On the **AI helper** page, make sure the active AI source (Ollama or an OpenAI-compatible connection) and its model are set.
 2. Open **On-air responder** and select **Dry-run**. Simulation also works while the responder is Off.
 3. Under **Simulate a received message**, enter a sender such as `N0CALL-7`, a message such as `What is APRS?`, and optionally a message number.
 4. Select **Simulate**. The result appears below the button and in the responder log, marked **(simulated)** with the result **dry-run**.

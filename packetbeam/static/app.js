@@ -742,8 +742,362 @@ function fillModels(models, selected) {
   select.value = selected || "";
 }
 
+
+/* ---------------------------------------------------------------- AI connections */
+
+const aiConnections = { data: null, editing: null, sequence: 0 };
+
+function aiPost(path, body) {
+  return api(path, { method: "POST", body: JSON.stringify(body) });
+}
+
+function aiEl(tag, text, className) {
+  const el = document.createElement(tag);
+  if (text !== undefined && text !== null) el.textContent = text;
+  if (className) el.className = className;
+  return el;
+}
+
+function aiButton(text, action, className) {
+  const button = aiEl("button", text, className || "secondary");
+  button.type = "button";
+  button.addEventListener("click", action);
+  return button;
+}
+
+function aiKeyText(connection) {
+  if (!connection.key_saved) {
+    return connection.preset === "custom"
+      ? "No API key saved. Leave blank for a local server that does not need one."
+      : "No API key saved. This service needs an API key.";
+  }
+  return "Key saved" + (connection.key_last4 ? " (ending in " + connection.key_last4 + ")" : "") + ". Leave blank to keep it.";
+}
+
+function aiHttpWarning(value) {
+  let url;
+  try { url = new URL(value.trim()); } catch { return ""; }
+  if (url.protocol !== "http:") return "";
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  let local = host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") ||
+    host.endsWith(".lan") || host.endsWith(".home.arpa") || host.endsWith(".ts.net") ||
+    (!host.includes(".") && !host.includes(":")) || host === "::1" || host.startsWith("fd7a:115c:a1e0:");
+  const parts = host.split(".").map(Number);
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
+    local = parts[0] === 127 || parts[0] === 10 || (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) ||
+      (parts[0] === 192 && parts[1] === 168) || (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127);
+  }
+  return local ? "" : "Warning: this address uses unencrypted HTTP and is not on your local network. Your API key, questions and station information could be read by others on the network path. Use https:// instead.";
+}
+
+function aiActiveConnection(data) {
+  if (!data || data.provider !== "openai-compatible") return null;
+  return (data.connections || []).find((c) => c.id === data.active_connection) || null;
+}
+
+function aiCloudNotice(connection) {
+  let local = false;
+  try {
+    const u = new URL(connection.url);
+    if (u.protocol === "http:" && !aiHttpWarning(connection.url)) local = true;
+  } catch { local = false; }
+  const base = local
+    ? "Active AI source: " + connection.name + " at " + connection.url + "."
+    : "Active AI source: " + connection.name + " at " + connection.url + ". Cloud providers charge per use. If this provider is on the internet, your questions, station information and packet text leave your LAN.";
+  return base + (connection.warning ? " " + connection.warning : "");
+}
+
+function renderAiSource() {
+  const value = $("ai-source").value;
+  const ollama = value === "ollama";
+  $("ai-ollama-settings").classList.toggle("hidden", !ollama);
+  $("ai-ollama-token").classList.toggle("hidden", !ollama);
+  const data = aiConnections.data;
+  const connection = ollama || !data ? null : (data.connections || []).find((c) => c.id === value);
+  const notice = $("ai-source-notice");
+  notice.textContent = connection ? aiCloudNotice(connection).replace("Active AI source:", "Selected AI source:") : "";
+  notice.classList.toggle("hidden", !connection);
+}
+
+function renderAiModelPicker(container, models, input, onPick) {
+  container.textContent = "";
+  aiConnections.sequence += 1;
+  const id = "ai-model-picker-" + aiConnections.sequence;
+  const searchLabel = aiEl("label", "Search models");
+  const search = aiEl("input");
+  search.type = "search";
+  search.id = id + "-search";
+  search.placeholder = "Search " + models.length + " models";
+  search.autocomplete = "off";
+  searchLabel.htmlFor = search.id;
+  const selectLabel = aiEl("label", "Available models");
+  const select = aiEl("select");
+  select.id = id + "-select";
+  selectLabel.htmlFor = select.id;
+  const count = aiEl("p", "", "help");
+  const render = () => {
+    const words = search.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const matches = models.filter((m) => {
+      const text = (m.name + " " + (m.label || "")).toLowerCase();
+      return words.every((w) => text.includes(w));
+    });
+    select.textContent = "";
+    const first = aiEl("option", matches.length ? "Choose a model" : "No matching models. Try another search.");
+    first.value = "";
+    select.appendChild(first);
+    matches.forEach((m) => {
+      const option = aiEl("option", m.label && m.label !== m.name ? m.name + " — " + m.label : m.name);
+      option.value = m.name;
+      select.appendChild(option);
+    });
+    const current = onPick ? "" : input.value;
+    select.value = matches.some((m) => m.name === current) ? current : "";
+    count.textContent = matches.length + " of " + models.length + " models";
+  };
+  search.addEventListener("input", render);
+  select.addEventListener("change", () => {
+    if (!select.value) return;
+    if (onPick) onPick(select.value);
+    else input.value = select.value;
+  });
+  container.append(searchLabel, search, selectLabel, select, count);
+  render();
+}
+
+function aiConnectionFields(c) {
+  return { id: c.id, name: c.name, preset: c.preset, url: c.url, model: c.model };
+}
+
+async function aiRun(button, status, text, path, body) {
+  button.disabled = true;
+  status.textContent = text;
+  try {
+    const data = await aiPost(path, body);
+    status.textContent = data.error || data.message || "PacketBeam returned no result. Reload the page and try again.";
+    return data;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function applyAiConnections(data) {
+  if (!data || data.error || data.login_required) return;
+  const select = $("ai-source");
+  const previous = aiConnections.data ? select.value : null;
+  aiConnections.data = data;
+  select.textContent = "";
+  const ollama = aiEl("option", "Ollama (local)");
+  ollama.value = "ollama";
+  select.appendChild(ollama);
+  (data.connections || []).forEach((c) => {
+    const option = aiEl("option", c.name + " (" + c.model + ")");
+    option.value = c.id;
+    if (!c.model) option.textContent = c.name + " (no model selected)";
+    select.appendChild(option);
+  });
+  const saved = data.provider === "openai-compatible" ? data.active_connection : "ollama";
+  let chosen = saved;
+  if (previous && previous !== aiConnections.savedSource && Array.from(select.options).some((o) => o.value === previous)) {
+    chosen = previous;
+  }
+  select.value = chosen || "ollama";
+  aiConnections.savedSource = saved;
+  $("ai-connections-error").textContent = data.key_error || "";
+  renderAiConnections();
+  renderAiSource();
+  showAiState(data);
+}
+
+function renderAiConnections() {
+  const data = aiConnections.data || {};
+  const list = $("ai-connections");
+  list.textContent = "";
+  const connections = data.connections || [];
+  if (!connections.length) {
+    list.appendChild(aiEl("p", "No connections saved. Select Add connection to use OpenAI, xAI Grok, OpenRouter or a custom server.", "help"));
+    return;
+  }
+  connections.forEach((c) => {
+    const active = data.provider === "openai-compatible" && data.active_connection === c.id;
+    const card = aiEl("div", "", "ai-connection" + (active ? " active" : ""));
+    card.appendChild(aiEl("h4", c.name + (active ? " — Active" : "")));
+    const preset = (data.connection_presets || {})[c.preset];
+    card.appendChild(aiEl("p", (preset ? preset.label : c.preset) + " · " + c.url, "help"));
+    card.appendChild(aiEl("p", "Default model: " + (c.model || "none selected"), "help"));
+    card.appendChild(aiEl("p", c.key_saved ? "Key saved" + (c.key_last4 ? ", ending in " + c.key_last4 : "") : "No API key saved", "help"));
+    if (c.warning) card.appendChild(aiEl("p", c.warning, "ai-notice"));
+    const row = aiEl("div", "", "row mt-07");
+    const status = aiEl("p", "", "help");
+    status.setAttribute("role", "status");
+    const picker = aiEl("div");
+    if (!active) {
+      const use = aiButton("Use this connection", async () => {
+        const body = { provider: "openai-compatible", active_connection: c.id };
+        const result = await aiRun(use, status, "Switching...", "/api/ai/settings", body);
+        if (!result.error) {
+          aiConnections.data = null;
+          applyAiConnections(result);
+          $("ai-connections-result").textContent = c.name + " is now the active AI source.";
+          if (result.enabled) loadAiContext();
+        }
+      });
+      row.appendChild(use);
+    }
+    const load = aiButton("Load models", async () => {
+      picker.textContent = "";
+      const result = await aiRun(load, status, "Loading models...", "/api/ai/models", { connection: aiConnectionFields(c) });
+      if (result.ok && result.models && result.models.length) {
+        renderAiModelPicker(picker, result.models, null, async (model) => {
+          const updated = await aiPost("/api/ai/connection", { action: "save", connection: Object.assign(aiConnectionFields(c), { model }) });
+          if (updated.error) { status.textContent = updated.error; return; }
+          applyAiConnections(updated);
+          $("ai-connections-result").textContent = "Default model for " + c.name + " changed to " + model + ".";
+        });
+      }
+    });
+    const test = aiButton("Test connection", async () => {
+      await aiRun(test, status, "Sending one tiny test prompt...", "/api/ai/test",
+        { provider: "openai-compatible", connection: aiConnectionFields(c) });
+    });
+    const edit = aiButton("Edit", () => openAiConnection(c));
+    const remove = aiButton("Remove", async () => {
+      if (!window.confirm("Remove the AI connection " + c.name + " and delete its saved API key?" +
+          (active ? " It is the active AI source, so the AI helper will be turned off." : ""))) return;
+      const result = await aiRun(remove, status, "Removing...", "/api/ai/connection", { action: "delete", id: c.id });
+      if (!result.error) {
+        if (aiConnections.editing === c.id) closeAiConnection();
+        applyAiConnections(result);
+        $("ai-connections-result").textContent = result.message;
+      }
+    }, "danger");
+    row.append(load, test, edit, remove);
+    card.append(row, picker, status);
+    list.appendChild(card);
+  });
+}
+
+function aiEditorWarning() {
+  const warning = aiHttpWarning($("ai-c-url").value);
+  $("ai-c-warning").textContent = warning;
+  $("ai-c-warning").classList.toggle("hidden", !warning);
+}
+
+function openAiConnection(c) {
+  const editor = $("ai-connection-editor");
+  aiConnections.editing = c ? c.id : "new";
+  $("ai-editor-title").textContent = c ? "Edit connection: " + c.name : "Add connection";
+  const preset = c ? c.preset : "openai";
+  const defaults = ((aiConnections.data || {}).connection_presets || {})[preset] || {};
+  $("ai-c-preset").value = preset;
+  $("ai-c-name").value = c ? c.name : (defaults.label || "OpenAI");
+  $("ai-c-url").value = c ? c.url : (defaults.url || "https://api.openai.com/v1");
+  $("ai-c-key").value = "";
+  $("ai-c-key").placeholder = c && c.key_saved ? "Leave blank to keep the saved key" : "Paste your API key";
+  $("ai-c-key-state").textContent = c ? aiKeyText(c) : "The key is stored privately on this computer and is never shown again.";
+  $("ai-c-remove-key").classList.toggle("hidden", !(c && c.key_saved));
+  $("ai-c-model").value = c ? c.model : "";
+  $("ai-c-picker").textContent = "";
+  $("ai-c-result").textContent = "";
+  $("ai-connections-result").textContent = "";
+  aiEditorWarning();
+  editor.classList.remove("hidden");
+  $("ai-c-name").focus();
+}
+
+function closeAiConnection() {
+  aiConnections.editing = null;
+  $("ai-c-key").value = "";
+  $("ai-c-picker").textContent = "";
+  $("ai-connection-editor").classList.add("hidden");
+}
+
+function aiEditorBody() {
+  const connection = {
+    name: $("ai-c-name").value.trim(),
+    preset: $("ai-c-preset").value,
+    url: $("ai-c-url").value.trim(),
+    model: $("ai-c-model").value.trim(),
+  };
+  if (aiConnections.editing && aiConnections.editing !== "new") connection.id = aiConnections.editing;
+  const body = { connection };
+  const key = $("ai-c-key").value.trim();
+  if (key) body.api_key = key;
+  return body;
+}
+
+$("ai-source").addEventListener("change", renderAiSource);
+$("ai-add-connection").addEventListener("click", () => openAiConnection(null));
+$("ai-c-cancel").addEventListener("click", closeAiConnection);
+$("ai-c-url").addEventListener("input", aiEditorWarning);
+$("ai-c-preset").addEventListener("change", () => {
+  const presets = (aiConnections.data || {}).connection_presets || {};
+  const chosen = presets[$("ai-c-preset").value];
+  if (!chosen) return;
+  const oldName = $("ai-c-name").value.trim();
+  const urls = Object.values(presets).map((p) => p.url);
+  const names = Object.values(presets).map((p) => p.label);
+  if ($("ai-c-preset").value !== "custom" || urls.includes($("ai-c-url").value.trim())) {
+    $("ai-c-url").value = chosen.url;
+  }
+  if (!oldName || names.includes(oldName)) {
+    $("ai-c-name").value = $("ai-c-preset").value === "custom" ? "" : chosen.label;
+  }
+  $("ai-c-picker").textContent = "";
+  aiEditorWarning();
+});
+
+$("ai-c-load").addEventListener("click", async () => {
+  const editing = aiConnections.editing;
+  const result = await aiRun($("ai-c-load"), $("ai-c-result"), "Loading models...", "/api/ai/models", aiEditorBody());
+  if (editing === aiConnections.editing && result.ok) {
+    renderAiModelPicker($("ai-c-picker"), result.models || [], $("ai-c-model"), null);
+  }
+});
+$("ai-c-test").addEventListener("click", async () => {
+  await aiRun($("ai-c-test"), $("ai-c-result"), "Sending one tiny test prompt...", "/api/ai/test",
+    Object.assign({ provider: "openai-compatible" }, aiEditorBody()));
+});
+$("ai-c-save").addEventListener("click", async () => {
+  const result = await aiRun($("ai-c-save"), $("ai-c-result"), "Saving...", "/api/ai/connection",
+    Object.assign({ action: "save" }, aiEditorBody()));
+  if (!result.error) {
+    const isNew = aiConnections.editing === "new";
+    closeAiConnection();
+    applyAiConnections(result);
+    $("ai-connections-result").textContent = result.message +
+      (isNew
+        ? " To use it, select Use this connection." : "");
+  }
+});
+$("ai-c-remove-key").addEventListener("click", async () => {
+  const id = aiConnections.editing;
+  if (!id || id === "new") return;
+  const result = await aiRun($("ai-c-remove-key"), $("ai-c-result"), "Removing key...", "/api/ai/connection",
+    { action: "remove-key", id });
+  if (!result.error) {
+    $("ai-c-key").value = "";
+    $("ai-c-key").placeholder = "Paste your API key";
+    const c = (result.connections || []).find((item) => item.id === id);
+    $("ai-c-key-state").textContent = c ? aiKeyText(c) : "No API key saved.";
+    $("ai-c-remove-key").classList.add("hidden");
+    applyAiConnections(result);
+  }
+});
+
+
 function showAiState(data) {
   aiState.enabled = !!data.enabled;
+  const connection = aiActiveConnection(data);
+  if (connection) {
+    if (data.enabled) $("ai-state").textContent = "The AI helper is on. Connection: " + connection.name + ". Model: " + (connection.model || "none") + ".";
+    else $("ai-state").textContent = "The AI helper is off. Active connection: " + connection.name + ". Check Turn on the AI helper and select Save settings.";
+    $("ai-chat-notice").textContent = aiCloudNotice(connection);
+    $("ai-chat-notice").classList.remove("hidden");
+    document.querySelectorAll(".ai-only").forEach((el) => el.classList.toggle("hidden", !data.enabled));
+    return;
+  }
+  $("ai-chat-notice").textContent = "";
+  $("ai-chat-notice").classList.add("hidden");
   $("ai-state").textContent = data.enabled
     ? "The AI helper is on. Model: " + (data.model || "none") + ". Address: " + data.url
     : "The AI helper is off. Enter your Ollama address, test the connection, choose a model, then turn it on.";
@@ -761,6 +1115,8 @@ async function loadAi() {
   $("ai-clear-token").checked = false;
   $("ai-token-state").textContent = data.token_set ? "A token is saved. Leave this blank to keep it." : "No token is saved. Most home setups do not need one.";
   fillModels([], data.model || "");
+  aiConnections.data = null;
+  applyAiConnections(data);
   showAiState(data);
   if (data.enabled) loadAiContext();
 }
@@ -771,7 +1127,19 @@ async function loadAiContext() {
 }
 
 function aiSettingsBody() {
+  const source = $("ai-source").value;
+  if (source && source !== "ollama") {
+    const body = {
+      enabled: $("ai-enabled").checked,
+      provider: "openai-compatible",
+      active_connection: source,
+      thinking: $("ai-thinking").value === "on",
+    };
+    if ($("ai-timeout").value) body.timeout = $("ai-timeout").value;
+    return body;
+  }
   const body = {
+    provider: "ollama",
     enabled: $("ai-enabled").checked,
     url: $("ai-url").value.trim(),
     model: $("ai-model").value,
@@ -799,6 +1167,8 @@ $("ai-save").addEventListener("click", async () => {
   $("ai-token").value = "";
   $("ai-clear-token").checked = false;
   $("ai-token-state").textContent = data.token_set ? "A token is saved. Leave this blank to keep it." : "No token is saved. Most home setups do not need one.";
+  aiConnections.data = null;
+  applyAiConnections(data);
   showAiState(data);
   if (data.enabled) loadAiContext();
 });

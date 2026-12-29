@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import ai, ax25, bbs, conf, errors, responder, system
+from . import ai, ax25, bbs, cloud_ai, conf, errors, responder, system
 from .auth import (DEFAULT_PASSWORD, RateLimit, Sessions, callsign_names,
                    hash_password, load_env, password_problem, verify_password, write_env)
 
@@ -58,6 +58,7 @@ sse_slots = threading.BoundedSemaphore(SSE_LIMIT)
 AI_STREAM_LIMIT = 2
 ai_slots = threading.BoundedSemaphore(AI_STREAM_LIMIT)
 ai_limiter = ai.RequestLimiter(limit=20, window=300)
+ai_settings_lock = threading.RLock()
 
 
 def client_allowed(addr: str) -> bool:
@@ -126,7 +127,7 @@ def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 
 class Handler(BaseHTTPRequestHandler):
     """Handle browser and API requests for one connection."""
-    server_version = "PacketBeam/0.4.12"
+    server_version = "PacketBeam/0.4.13"
     sys_version = ""
     timeout = 30
 
@@ -450,6 +451,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/ai/test":
             self._ai_test(data)
+            return
+        if path == "/api/ai/connection":
+            self._ai_connection(data)
+            return
+        if path == "/api/ai/models":
+            self._ai_models(data)
             return
         if path == "/api/ai/chat":
             self._ai_chat(data, suggest=False)
@@ -952,9 +959,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def _ai_save_settings(self, data: dict) -> None:
         """Save AI helper settings. The optional token is stored separately and never returned."""
+        with ai_settings_lock:
+            self._ai_save_settings_locked(data)
+
+    def _ai_save_settings_locked(self, data: dict) -> None:
         current = ai.load_settings(STATE_DIR)
         try:
             values = ai.validate_settings(data, current)
+            if "openai" in data or "api_key" in data:
+                raise ai.AIError("The AI settings were not saved: API keys belong to a connection. "
+                                 "Use Add connection or Edit in the AI helper settings.", 400)
+            cloud_ai.check_no_api_key(values)
+            if cloud_ai.active(values) and values["enabled"]:
+                cloud_ai.validate_ready(values)
             token_change = None
             if data.get("clear_token") is True:
                 token_change = ""
@@ -974,8 +991,87 @@ class Handler(BaseHTTPRequestHandler):
         payload["message"] = "AI helper settings saved."
         self._json(payload)
 
+    def _ai_connection(self, data: dict) -> None:
+        """Add, edit or remove an OpenAI-compatible connection and its key."""
+        with ai_settings_lock:
+            try:
+                action = data.get("action")
+                result: dict = {"ok": True}
+                if action == "save":
+                    cid, warning = cloud_ai.save_connection(STATE_DIR, data)
+                    result.update(connection_id=cid, message="AI connection saved." + (" " + warning if warning else ""),
+                                  warning=warning)
+                elif action == "delete":
+                    removed = cloud_ai.delete_connection(STATE_DIR, data.get("id"))
+                    result["message"] = f"Removed the AI connection {removed['name']} and its saved API key."
+                    if removed["was_active"]:
+                        result["message"] += " It was the active AI source, so the AI helper is now turned off."
+                elif action == "remove-key":
+                    settings = ai.load_settings(STATE_DIR)
+                    connection = cloud_ai.find(settings, data.get("id"))
+                    if connection["id"] in cloud_ai.read_keys():
+                        cloud_ai.update_key(connection, "remove")
+                    result["message"] = f"API key for {connection['name']} removed."
+                else:
+                    raise ai.AIError("Could not change the AI connection: unknown action. Reload the page and try again.", 400)
+            except ai.AIError as exc:
+                self._json({"error": exc.message}, exc.status)
+                return
+        result.update(ai_settings_payload())
+        self._json(result)
+
+    def _ai_provider_request(self, data: dict) -> tuple[dict, str, dict]:
+        settings = ai.load_settings(STATE_DIR)
+        incoming = data.get("connection")
+        if incoming is None:
+            connection = cloud_ai.selected(settings)
+        else:
+            if not isinstance(incoming, dict):
+                raise ai.AIError("The AI connection is not valid. Reload the page and try again.", 400)
+            incoming = dict(incoming)
+            if not incoming.get("name"):
+                incoming["name"] = "this connection"
+            if incoming.get("id"):
+                cloud_ai.find(settings, incoming["id"])
+            connection = cloud_ai.clean_connection(incoming)
+        typed = data.get("api_key")
+        if isinstance(typed, str):
+            typed = typed.strip()
+        if typed not in (None, ""):
+            typed = cloud_ai.validate_key(typed)
+        cloud_ai.check_no_api_key(connection, [typed] if typed else [])
+        key = cloud_ai.require_key(connection, typed or None, remove=data.get("remove_key") is True)
+        return connection, key, settings
+
+    def _ai_models(self, data: dict) -> None:
+        try:
+            connection, key, settings = self._ai_provider_request(data)
+            models = cloud_ai.list_models(connection["preset"], connection["url"], key,
+                                          timeout=settings["timeout"], label=connection["name"])
+        except ai.AIError as exc:
+            self._json({"ok": False, "message": exc.message})
+            return
+        label = connection["name"]
+        if models:
+            message = f"Loaded {len(models)} model(s) from {label}. Search the list or type a model name."
+        else:
+            message = f"{label} at {connection['url']} answered, but returned no chat models. Type a model name or check the provider."
+        self._json({"ok": True, "models": models, "message": message})
+
+
     def _ai_test(self, data: dict) -> None:
         """Test an Ollama address. Uses the typed address, or the saved one."""
+        if data.get("provider") == "openai-compatible":
+            try:
+                connection, key, current = self._ai_provider_request(data)
+                if not ai_limiter.allow():
+                    raise ai.AIError("The AI helper has handled many requests recently. Wait a few minutes and test the connection again.", 429)
+                result = cloud_ai.test_connection(connection["preset"], connection["url"], key,
+                                                  connection["model"], current["timeout"], label=connection["name"])
+            except ai.AIError as exc:
+                result = {"ok": False, "reachable": False, "message": exc.message}
+            self._json(result)
+            return
         url = data.get("url") if isinstance(data.get("url"), str) and data.get("url").strip() else ai.load_settings(STATE_DIR)["url"]
         if isinstance(data.get("token"), str) and data["token"].strip():
             token = data["token"].strip()
@@ -996,11 +1092,19 @@ class Handler(BaseHTTPRequestHandler):
         if not settings["enabled"]:
             self._json({"error": "The AI helper is turned off. Turn it on in the AI helper settings."}, 409)
             return
-        if not settings["model"]:
-            self._json({"error": "Choose a model in the AI helper settings first."}, 409)
-            return
+        use_cloud = cloud_ai.active(settings)
         try:
-            target = ai.check_url(settings["url"])
+            if use_cloud:
+                cloud_ai.validate_ready(settings)
+                connection = cloud_ai.selected(settings)
+                settings = dict(settings, model=connection["model"],
+                                _cloud_key=cloud_ai.require_key(connection))
+                target = cloud_ai.resolve(connection["preset"], connection["url"], settings["_cloud_key"],
+                                          label=connection["name"])
+            else:
+                if not settings["model"]:
+                    raise ai.AIError("Choose a model in the AI helper settings first.", 409)
+                target = ai.check_url(settings["url"])
         except ai.AIError as exc:
             self._json({"error": exc.message}, exc.status)
             return
@@ -1042,11 +1146,19 @@ class Handler(BaseHTTPRequestHandler):
             def reasoning(piece: str) -> None:
                 event("thinking", {"text": piece})
 
-            for piece in ai.chat_stream(target, settings["model"], messages, ai.load_token(STATE_DIR),
-                                        float(settings["timeout"]), think=think,
-                                        on_thinking=reasoning if think and show_thinking else None):
-                answer.append(piece)
-                event("token", {"text": piece})
+            provider = cloud_ai if cloud_ai.active(settings) else ai
+            token = settings.get("_cloud_key", "") if cloud_ai.active(settings) else ai.load_token(STATE_DIR)
+            stream = provider.chat_stream(target, settings["model"], messages, token,
+                                          float(settings["timeout"]), think=think,
+                                          on_thinking=reasoning if think and show_thinking else None)
+            try:
+                for piece in stream:
+                    answer.append(piece)
+                    event("token", {"text": piece})
+            finally:
+                close = getattr(stream, "close", None)
+                if close is not None:
+                    close()
             done: dict = {"ok": True}
             if suggest:
                 done.update(suggestion_preview("".join(answer)))
@@ -1302,6 +1414,11 @@ def ai_settings_payload() -> dict:
     values = ai.load_settings(STATE_DIR)
     values["token_set"] = ai.token_set(STATE_DIR)
     values["default_url"] = ai.DEFAULT_URL
+    values.setdefault("provider", "ollama")
+    values.setdefault("active_connection", "")
+    values.update(cloud_ai.public_connections(values))
+    values["connection_presets"] = {name: {k: preset[k] for k in ("label", "url", "key_required")}
+                                    for name, preset in cloud_ai.PRESETS.items()}
     return values
 
 
@@ -1310,6 +1427,19 @@ def ai_health_check() -> tuple:
     settings = ai.load_settings(STATE_DIR)
     if not settings["enabled"]:
         return ("AI helper", True, "Disabled. The AI helper is optional and turned off.", "")
+    if cloud_ai.active(settings):
+        # Health checks never send requests to an external AI provider.
+        try:
+            cloud_ai.validate_ready(settings)
+            connection = cloud_ai.selected(settings)
+        except ai.AIError as exc:
+            return ("AI helper", False, exc.message, "Open AI helper and check the saved AI connections.")
+        warning = cloud_ai.connection_warning(connection)
+        detail = (f"Configured to use {connection['name']} at {connection['url']}, model {connection['model']}. "
+                  "The health check does not contact this provider. Use Test connection on the AI helper page.")
+        if warning:
+            return ("AI helper", False, detail + " " + warning, "Edit the AI connection and use an https:// address.")
+        return ("AI helper", True, detail, "")
     result = ai.probe(settings["url"], ai.load_token(STATE_DIR), timeout=5)
     if not result.get("reachable"):
         return ("AI helper", False, "Enabled, but Ollama is not reachable. " + result["message"],

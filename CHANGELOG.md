@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.13 - 2026-12-29
+
+- Added OpenAI-compatible AI connections to the AI helper. Save as many connections as you need, using presets for OpenAI, xAI Grok and OpenRouter or a custom base URL for services such as LM Studio and vLLM.
+- Each connection has a name, base URL, API key and default model. You can add, edit, rename and remove connections, and each has its own **Load models** and **Test connection** buttons. API keys are optional for local servers that do not need them.
+- Choose one active AI source: Ollama or a saved connection. Ollama remains the default, and existing installations keep their Ollama settings.
+- API keys are stored only in `/etc/packetbeam/ai-api-keys.json`, readable by the dashboard service account. The browser shows at most the last four characters. Removing a connection removes its key.
+- The dashboard warns about cloud charges, information leaving your network, and unencrypted HTTP addresses outside your network.
+- Reasoning from these models is kept separate from answers, and requests adjust automatically for models that reject settings such as temperature or token limits. Errors explain what happened and what to do next.
+- The permission self-test, health check and write self-test now check API key storage.
+- Upgrading keeps existing settings and passwords, and does not start or restart Dire Wolf or LinBPQ.
+
 ## 0.4.12 - 2026-12-29
 
 - Fixed reading `direwolf.conf` through the root helper. Because of buffering, the helper sent its status line after the configuration when the configuration was small, so the dashboard could show an extra `OK` at the end. The new permission self-test detected this.

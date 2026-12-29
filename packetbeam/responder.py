@@ -317,6 +317,17 @@ def build_messages(responder_call: str, about: str, question: str, now: str | No
 def ask_model(state_dir: Path, messages: list[dict], timeout: float = 60) -> str:
     """Ask the configured Ollama model and return the full reply text."""
     settings = ai.load_settings(state_dir)
+    from . import cloud_ai
+    if cloud_ai.active(settings):
+        connection = cloud_ai.selected(settings)
+        if not connection["model"]:
+            raise ai.AIError(f"No AI model is selected for {connection['name']}. Choose one on the AI helper page.")
+        key = cloud_ai.require_key(connection)
+        target = cloud_ai.resolve(connection["preset"], connection["url"], key, label=connection["name"])
+        # The on-air responder always asks for a direct answer, whatever the dashboard Thinking setting is.
+        parts = list(cloud_ai.chat_stream(target, connection["model"], messages, key, timeout,
+                                          think=False, require_no_thinking=True))
+        return ai.strip_thinking("".join(parts))
     if not settings.get("model"):
         raise ai.AIError("No AI model is selected. Choose one on the AI helper page.")
     target = ai.check_url(settings["url"])

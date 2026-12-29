@@ -17,12 +17,13 @@ from pathlib import Path
 from . import errors, system
 
 SERVICE_USER = "direwolfctl"
-READ_COMMANDS = ("read-conf", "list-backups", "holders", "read-bpq", "bbs-stats")
+READ_COMMANDS = ("read-conf", "list-backups", "holders", "read-bpq", "bbs-stats", "check-ai-key")
 # Each write command rejects this input before touching any file.
 WRITE_PROBES = {
     "write-conf": ("\x00", "NUL byte"),
     "write-bpq": ("\x00", "NUL byte"),
     "update-hash": ("packetbeam-self-test-invalid-hash\n", "password hash sent to the helper is invalid"),
+    "write-ai-key": ("packetbeam-self-test-invalid-key\n", "API key request sent to the helper is invalid"),
 }
 BACKUP_RE = re.compile(r"(?:direwolf\.conf|bpq32\.cfg)\.[0-9]{8}-[0-9]{6}(?:-[0-9]{1,3})?")
 
@@ -45,7 +46,7 @@ def privileged_commands() -> list[list[str]]:
     for base in ("direwolf.conf", "bpq32.cfg"):
         for suffix in ("", "-1", "-10", "-999"):
             commands.append([helper, "read-backup", f"{base}.20000101-000000{suffix}"])
-    for c in ("holders", "update-hash", "read-bpq", "write-bpq", "bbs-stats"):
+    for c in ("holders", "update-hash", "read-bpq", "write-bpq", "bbs-stats", "write-ai-key", "check-ai-key"):
         commands.append([helper, c])
     return commands + _permissions()
 
@@ -157,6 +158,8 @@ def run_checks() -> Report:
             valid = proc.stdout.startswith(("OK\n", "MISSING\n"))
         elif command == "read-bpq":
             valid = proc.stdout.startswith(("LIVE\n", "PROPOSED\n", "MISSING\n"))
+        elif command == "check-ai-key":
+            valid = proc.stdout.strip() in {"OK", "MISSING"}
         elif command == "bbs-stats":
             import json
             try:
@@ -210,7 +213,36 @@ def run_checks() -> Report:
             report.fail(f"Could not confirm that {system.HELPER} refuses the invalid request {' '.join(args)}: "
                         f"exit code {proc.returncode}, {_detail(proc)}. "
                         f"Check the helper version and permissions. {system.SUDO_FIX}")
+    check_ai_key_file(report)
     return report
+
+
+def check_ai_key_file(report: Report) -> None:
+    """Verify as the service account that the API key file can be read. Never print keys."""
+    from . import ai, cloud_ai
+    path = cloud_ai.key_path()
+    try:
+        directory = os.lstat(path.parent)
+        if not stat.S_ISDIR(directory.st_mode):
+            raise OSError(f"{path.parent} is not a real directory")
+        if not os.access(path.parent, os.X_OK):
+            raise PermissionError(13, "Permission denied", str(path.parent))
+        if os.path.lexists(path):
+            info = os.lstat(path)
+            if not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600 or info.st_uid != os.geteuid():
+                report.fail(f"Could not use {path}: the API key file must be a regular file owned by {SERVICE_USER} "
+                            f"with permissions 0600. An administrator can check it with: sudo ls -l {path}")
+                return
+            cloud_ai.read_keys(path)
+            report.ok(f"{path} is private and readable by {SERVICE_USER}")
+        else:
+            # The first key save creates the file through the helper.
+            report.ok(f"{path.parent} can be entered by {SERVICE_USER}; {path.name} will be created when the first API key is saved")
+    except (OSError, ai.AIError) as exc:
+        detail = exc.message if isinstance(exc, ai.AIError) else errors.describe(
+            f"Could not reach the API key file {path}", exc,
+            "Run sudo ./install.sh from the PacketBeam source again to restore the directory permissions.")
+        report.fail(detail)
 
 
 def health_check() -> tuple:
@@ -218,10 +250,11 @@ def health_check() -> tuple:
     report = Report(quiet=True)
     h = system.HELPER
     commands = [[h, c] for c in ("read-conf", "write-conf", "list-backups", "holders", "update-hash",
-                               "read-bpq", "write-bpq", "bbs-stats")]
+                               "read-bpq", "write-bpq", "bbs-stats", "write-ai-key", "check-ai-key")]
     commands += [[h, "read-backup", "direwolf.conf.20000101-000000"],
                  [h, "read-backup", "bpq32.cfg.20000101-000000"]]
     check_permissions(report, commands)
+    check_ai_key_file(report)
     if report.failures:
         more = f" ({len(report.messages) - 1} more permission check(s) failed.)" if len(report.messages) > 1 else ""
         return ("Dashboard permissions", False, report.messages[0] + more,

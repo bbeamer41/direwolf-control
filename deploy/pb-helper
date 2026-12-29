@@ -743,6 +743,162 @@ def bbs_stats() -> int:
     return 0
 
 
+
+# AI API keys. The dashboard service can read this private file; only this helper writes it.
+# Keys are never copied into backups.
+AI_KEY_ID_RE = re.compile(r"^[0-9a-f]{16}$")
+
+
+def _ai_key_path() -> Path:
+    return ENV.parent / "ai-api-keys.json"
+
+
+def _ai_key_owner() -> tuple[int, int]:
+    import pwd
+    entry = pwd.getpwnam("direwolfctl")
+    return entry.pw_uid, entry.pw_gid
+
+
+def _ai_printable(value: object, maximum: int) -> bool:
+    return (isinstance(value, str) and 0 < len(value) <= maximum
+            and all(33 <= ord(c) <= 126 for c in value))
+
+
+def _load_ai_keys(dirfd: int) -> dict:
+    import json
+    try:
+        fd = os.open("ai-api-keys.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dirfd)
+    except FileNotFoundError:
+        return {}
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise OSError("the API key file is not a single regular file")
+        raw = _read_fd(fd)
+    finally:
+        os.close(fd)
+    try:
+        data = json.loads(raw.decode("utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError()
+        for preset, item in data.items():
+            if (not isinstance(preset, str) or not AI_KEY_ID_RE.fullmatch(preset) or not isinstance(item, dict)
+                    or not _ai_printable(item.get("key"), 2048)
+                    or not isinstance(item.get("url"), str)):
+                raise ValueError()
+    except (ValueError, UnicodeDecodeError):
+        raise OSError("the contents of the API key file are not in the expected format; "
+                      "an administrator can check the file or move it aside and enter the keys again") from None
+    return data
+
+
+def _open_ai_dir() -> int:
+    return os.open(ENV.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+
+
+def write_ai_key() -> int:
+    """Save or remove one provider's API key received on standard input."""
+    import json
+    path = _ai_key_path()
+    raw = sys.stdin.read(8193)
+    try:
+        if len(raw) > 8192:
+            raise ValueError()
+        request = json.loads(raw)
+        if not isinstance(request, dict):
+            raise ValueError()
+        action = request.get("action")
+        preset = request.get("id")
+        if not isinstance(preset, str) or not AI_KEY_ID_RE.fullmatch(preset):
+            raise ValueError()
+        if action == "set":
+            if set(request) != {"action", "id", "key", "url"}:
+                raise ValueError()
+            if not _ai_printable(request["key"], 2048) or not _ai_printable(request["url"], 300):
+                raise ValueError()
+            if not request["url"].startswith(("http://", "https://")):
+                raise ValueError()
+        elif action == "remove":
+            if set(request) != {"action", "id"}:
+                raise ValueError()
+        else:
+            raise ValueError()
+    except (ValueError, TypeError):
+        print(f"Could not update {path}: the API key request sent to the helper is invalid. "
+              "Enter the API key again in the dashboard.", file=sys.stderr)
+        return 2
+
+    dirfd = _open_ai_dir()
+    tmp = None
+    try:
+        fcntl.flock(dirfd, fcntl.LOCK_EX)
+        data = _load_ai_keys(dirfd)
+        if action == "set":
+            data[preset] = {"key": request["key"], "url": request["url"]}
+        else:
+            data.pop(preset, None)
+        if not data:
+            try:
+                os.unlink(path.name, dir_fd=dirfd)
+            except FileNotFoundError:
+                pass
+        else:
+            uid, gid = _ai_key_owner()
+            tmp = f".ai-api-keys.{os.getpid()}.{time.time_ns()}.tmp"
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dirfd)
+            try:
+                os.fchmod(fd, 0o600)
+                content = (json.dumps(data, indent=2) + "\n").encode("utf-8")
+                view = memoryview(content)
+                while view:
+                    written = os.write(fd, view)
+                    if written <= 0:
+                        raise OSError("short write")
+                    view = view[written:]
+                os.fchown(fd, uid, gid)
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            os.replace(tmp, path.name, src_dir_fd=dirfd, dst_dir_fd=dirfd)
+            tmp = None
+        os.fsync(dirfd)
+    finally:
+        if tmp is not None:
+            try:
+                os.unlink(tmp, dir_fd=dirfd)
+            except OSError:
+                pass
+        os.close(dirfd)
+    print("updated")
+    return 0
+
+
+def check_ai_key() -> int:
+    """Check API key storage without returning any key or part of a key."""
+    path = _ai_key_path()
+    try:
+        info = os.lstat(path)
+    except FileNotFoundError:
+        if not stat.S_ISDIR(os.lstat(path.parent).st_mode):
+            print(f"Could not check {path}: {path.parent} is not a real directory. Reinstall PacketBeam.", file=sys.stderr)
+            return 1
+        print("MISSING")
+        return 0
+    uid, _ = _ai_key_owner()
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+            or stat.S_IMODE(info.st_mode) != 0o600 or info.st_uid != uid):
+        print(f"Could not use {path}: the API key file must be a regular file owned by direwolfctl with permissions 0600. "
+              f"An administrator can check it with: sudo ls -l {path}", file=sys.stderr)
+        return 1
+    dirfd = _open_ai_dir()
+    try:
+        _load_ai_keys(dirfd)
+    finally:
+        os.close(dirfd)
+    print("OK")
+    return 0
+
+
 def main() -> int:
     """Dispatch only the exact commands and argument counts this helper supports."""
     if os.geteuid() != 0:
@@ -773,6 +929,10 @@ def main() -> int:
         return write_bpq()
     if cmd == "bbs-stats" and not extra:
         return bbs_stats()
+    if cmd == "write-ai-key" and not extra:
+        return write_ai_key()
+    if cmd == "check-ai-key" and not extra:
+        return check_ai_key()
     print(f"The PacketBeam helper does not support the command {_clean_error(cmd)!r} with these arguments. "
           "Use the dashboard, or reinstall PacketBeam if the dashboard and helper versions differ.", file=sys.stderr)
     return 2
@@ -794,6 +954,8 @@ def run_main() -> int:
             "read-bpq": str(BPQ_CONF),
             "write-bpq": str(BPQ_CONF),
             "bbs-stats": str(BPQ_CONF.parent),
+            "write-ai-key": str(_ai_key_path()),
+            "check-ai-key": str(_ai_key_path()),
         }
         target = targets.get(cmd, "the requested operation")
         if cmd in ("read-conf", "write-conf"):

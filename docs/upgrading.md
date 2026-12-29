@@ -52,6 +52,8 @@ At the end, the installer runs `sudo packetbeam self-test` to verify the dashboa
 
 Restarting the dashboard signs you out. Sign in again with the same password.
 
+Upgrades keep your AI settings and any saved AI connection keys in `/etc/packetbeam/ai-api-keys.json`. Ollama remains the active AI source unless you switch it yourself.
+
 ### Install a specific release
 
 ~~~bash

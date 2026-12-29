@@ -146,13 +146,18 @@
     <section id="view-ai" class="view hidden">
       <div class="card">
         <h2>AI helper</h2>
-        <p class="muted">Ask questions about your station. The helper uses Ollama, which runs AI models on your own computer or another computer on your network. It can explain things and suggest changes, but it cannot change settings, start Dire Wolf, or transmit. It can be wrong, so always read the diff before saving. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/ai-assistant.md" target="_blank" rel="noopener noreferrer">Read the AI helper guide</a></p>
+        <p class="muted">Ask questions about your station. The helper uses Ollama by default, which runs AI models on your own computer or another computer on your network. You can also add an OpenAI-compatible connection. It can explain things and suggest changes, but it cannot change settings, start Dire Wolf, or transmit. It can be wrong, so always read the diff before saving. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/ai-assistant.md" target="_blank" rel="noopener noreferrer">Read the AI helper guide</a></p>
         <p id="ai-state" class="help"></p>
       </div>
 
       <div class="card">
         <h3>Settings</h3>
         <label><input id="ai-enabled" type="checkbox" class="check-inline"> Turn on the AI helper</label>
+        <label for="ai-source">Active AI source</label>
+        <select id="ai-source"><option value="ollama">Ollama (local)</option></select>
+        <p class="help">Choose Ollama or one saved connection, then select Save settings. Your other connections and Ollama settings are kept.</p>
+        <p id="ai-source-notice" class="ai-notice hidden"></p>
+        <div id="ai-ollama-settings">
         <label for="ai-url">Ollama address</label>
         <input id="ai-url" placeholder="http://127.0.0.1:11434" spellcheck="false">
         <p class="help">Use http://127.0.0.1:11434 if Ollama runs on this computer. For another computer on your home network or Tailscale, use its address, for example http://192.168.1.50:11434. Only local addresses are allowed.</p>
@@ -160,6 +165,7 @@
         <p id="ai-test-result" class="help"></p>
         <label for="ai-model">Model</label>
         <select id="ai-model"><option value="">Test the connection to list models</option></select>
+        </div>
         <label for="ai-thinking">Thinking</label>
         <select id="ai-thinking">
           <option value="off">Off (faster, recommended)</option>
@@ -168,16 +174,62 @@
         <p class="help">Some models can reason before answering. Off gives faster answers. On can help with harder questions but takes longer, and the chat shows the reasoning in a separate section. The on-air responder always uses Thinking Off. Models that do not support thinking ignore this setting.</p>
         <label for="ai-timeout">Timeout in seconds (optional)</label>
         <input id="ai-timeout" type="number" min="5" max="600" placeholder="120">
+        <div id="ai-ollama-token">
         <label for="ai-token">Access token (optional)</label>
         <input id="ai-token" type="password" autocomplete="off" placeholder="Only needed if Ollama is behind a proxy that requires a token">
         <p class="help" id="ai-token-state"></p>
         <label><input id="ai-clear-token" type="checkbox" class="check-inline"> Remove the saved token</label>
+        </div>
+
+        <h3 id="ai-connections-title" class="mt-08">OpenAI-compatible connections</h3>
+        <p class="help">Save as many connections as you need, including several accounts with the same provider. Only the active AI source selected above receives your questions.</p>
+        <p class="ai-notice" id="ai-cloud-notice"><strong>Cloud AI costs and privacy:</strong> OpenAI, xAI Grok, OpenRouter and other cloud providers charge per use. When you use one, your questions, station information and packet text leave your home network (LAN) and are sent to that provider. A custom server on your own LAN stays on your network. PacketBeam never sends AI answers over the radio by itself.</p>
+        <p id="ai-connections-error" class="help" role="status"></p>
+        <div id="ai-connections"></div>
+        <div class="row mt-07"><button type="button" class="secondary" id="ai-add-connection">Add connection</button></div>
+
+        <div id="ai-connection-editor" class="ai-connection hidden">
+          <h3 id="ai-editor-title">Add connection</h3>
+          <label for="ai-c-preset">Service</label>
+          <select id="ai-c-preset">
+            <option value="openai">OpenAI</option>
+            <option value="xai">xAI Grok</option>
+            <option value="openrouter">OpenRouter</option>
+            <option value="custom">Custom base URL (LM Studio, vLLM or another service)</option>
+          </select>
+          <label for="ai-c-name">Connection name</label>
+          <input id="ai-c-name" maxlength="80" autocomplete="off" placeholder="For example, My OpenRouter">
+          <label for="ai-c-url">Base URL</label>
+          <input id="ai-c-url" spellcheck="false" autocomplete="off" placeholder="https://api.openai.com/v1">
+          <p class="help">PacketBeam adds /chat/completions or /models to this address. It usually ends in /v1.</p>
+          <p id="ai-c-warning" class="ai-notice hidden" role="alert"></p>
+          <label for="ai-c-key">API key</label>
+          <input id="ai-c-key" type="password" autocomplete="new-password" maxlength="2048" spellcheck="false">
+          <p class="help" id="ai-c-key-state"></p>
+          <div class="row"><button type="button" class="secondary hidden" id="ai-c-remove-key">Remove key</button></div>
+          <label for="ai-c-model">Default model</label>
+          <input id="ai-c-model" maxlength="256" spellcheck="false" autocomplete="off" placeholder="Type a model name or load models">
+          <div class="row mt-07">
+            <button type="button" class="secondary" id="ai-c-load">Load models</button>
+            <button type="button" class="secondary" id="ai-c-test">Test connection</button>
+          </div>
+          <p class="help">Load models only reads the model list. Test connection sends one tiny prompt, which a cloud provider may charge for.</p>
+          <div id="ai-c-picker"></div>
+          <p id="ai-c-result" class="help" role="status"></p>
+          <div class="row mt-07">
+            <button type="button" id="ai-c-save">Save connection</button>
+            <button type="button" class="secondary" id="ai-c-cancel">Cancel</button>
+          </div>
+        </div>
+        <p id="ai-connections-result" class="help" role="status"></p>
+
         <div class="row mt-08"><button type="button" id="ai-save">Save settings</button></div>
         <p id="ai-save-result" class="help"></p>
       </div>
 
       <div class="card ai-only">
         <h3>Ask about my station</h3>
+        <p id="ai-chat-notice" class="ai-notice hidden"></p>
         <details>
           <summary>What the AI sees</summary>
           <p class="help">This is the station information sent with your questions. Passcodes are removed.</p>

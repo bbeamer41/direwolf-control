@@ -46,6 +46,24 @@ _HINTS = {
 }
 
 
+def api_keys() -> list[str]:
+    """Read saved AI API keys only so they can be removed from messages."""
+    path = Path(os.environ.get("PACKETBEAM_ENV", "/etc/packetbeam/control.env")).parent / "ai-api-keys.json"
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+        with os.fdopen(fd, "rb") as handle:
+            import stat
+            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                return []
+            data = json.loads(handle.read().decode("utf-8"))
+        if isinstance(data, dict):
+            return [item["key"] for item in data.values()
+                    if isinstance(item, dict) and isinstance(item.get("key"), str) and item["key"]]
+    except (OSError, ValueError, UnicodeDecodeError):
+        pass
+    return []
+
+
 def known_secrets() -> list[str]:
     """Collect stored secret values so they can be removed from error messages."""
     found: list[str] = []
@@ -72,6 +90,7 @@ def known_secrets() -> list[str]:
     if values.get("PASSWORD_HASH"):
         found.append(values["PASSWORD_HASH"])
     found.append(read(state / "ai-token").strip())
+    found.extend(api_keys())
     found.extend(secrets_in(read(conf)))
     found.extend(secrets_in(read(Path("/opt/linbpq/bpq32.cfg"))))
     return [s for s in found if s and s != "********" and s != "-1"]
@@ -116,10 +135,12 @@ def request_secrets(data: dict | None) -> list[str]:
     if not isinstance(data, dict):
         return []
     found: list[str] = []
-    for key in ("password", "current", "new", "token", "passcode"):
+    for key in ("password", "current", "new", "token", "passcode", "api_key"):
         value = data.get(key)
         if isinstance(value, str) and value:
             found.append(value)
+            if value.strip() and value.strip() != value:
+                found.append(value.strip())
     for key in ("content", "text"):
         value = data.get(key)
         if isinstance(value, str):

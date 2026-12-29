@@ -38,7 +38,7 @@ The installer does not start Dire Wolf, and it does not transmit anything.
 - Choose audio and push-to-talk devices, with automatic detection of a Digirig.
 - Edit beacon, digipeater, and internet gateway settings.
 - Send an APRS message after explicitly authorizing the transmission.
-- Ask an optional local AI helper, powered by Ollama, to explain your station or suggest a configuration change for you to review.
+- Ask an optional AI helper, powered by local Ollama or an OpenAI-compatible connection (OpenAI, xAI Grok, OpenRouter or a custom server), to explain your station or suggest a configuration change for you to review.
 - Let an optional on-air responder answer APRS messages received over the radio with short AI replies. It is off by default and starts in dry-run.
 
 
@@ -67,7 +67,7 @@ Use `sudo ./install.sh --port 8766` to choose the dashboard port. An upgrade kee
 | [Configuration](docs/configuration.md) | Every `direwolf.conf` directive the dashboard knows, and how the editor works |
 | [Beacons, digipeaters, and iGates](docs/beacons-digipeater-igate.md) | How these features work, recommended settings, and operating rules |
 | [Troubleshooting](docs/troubleshooting.md) | Common problems and fixes |
-| [AI helper](docs/ai-assistant.md) | Optional local AI help with Ollama: setup, models, and limits |
+| [AI helper](docs/ai-assistant.md) | Optional AI help with Ollama or OpenAI-compatible connections: setup, models, and limits |
 | [On-air AI responder](docs/on-air-responder.md) | Short AI replies to APRS messages received over the radio, dry-run first |
 | [BBS station with LinBPQ](docs/bbs-linbpq.md) | Packet node, BBS, chat, LinBPQ config editor, and link tools |
 | [Supervised on-air test](docs/on-air-test.md) | Guided pre-flight checklist before your first transmit test |

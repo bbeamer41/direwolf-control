@@ -126,6 +126,52 @@ def worker(manifest_path, phase):
                 "scratch password file has unexpected ownership or permissions")
         print("PASS update-hash saved a scratch password file in /etc/packetbeam", flush=True)
 
+        # Save, read and remove fake API keys through the same helper functions.
+        import pwd
+        service = pwd.getpwnam("direwolfctl")
+        ai_keys = settings / "ai-api-keys.json"
+        fake_keys = {
+            "0000000000000001": "packetbeam-selftest-fake-key-one",
+            "0000000000000002": "packetbeam-selftest-fake-key-two",
+        }
+        output = ""
+        for cid, fake in fake_keys.items():
+            output += invoke(h, "write_ai_key", json.dumps({
+                "action": "set", "id": cid, "key": fake, "url": "http://127.0.0.1:1234/v1"}))
+        st = ai_keys.stat()
+        require((st.st_uid, stat.S_IMODE(st.st_mode)) == (service.pw_uid, 0o600),
+                "scratch API key file has unexpected ownership or permissions")
+        saved = json.loads(ai_keys.read_text(encoding="utf-8"))
+        require({cid: item["key"] for cid, item in saved.items()} == fake_keys,
+                "scratch API keys were not saved separately")
+        output += invoke(h, "check_ai_key", "")
+        require(not any(fake in output for fake in fake_keys.values()),
+                "the API key helper returned a key")
+
+        # The live directory must allow only traversal for the service account.
+        require(not read_only(Path("/etc/packetbeam")), "/etc/packetbeam is on a read-only mount")
+        traverse = subprocess.run(
+            ["/usr/bin/sudo", "-n", "-u", "direwolfctl", "--", "/usr/bin/test", "-x", "/etc/packetbeam"],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
+        require(traverse.returncode == 0,
+                "direwolfctl cannot enter /etc/packetbeam to read its API key file: " + traverse.stderr.strip())
+
+        # Temporarily let the service account enter only this scratch directory.
+        os.chown(settings, 0, service.pw_gid)
+        os.chmod(settings, 0o710)
+        try:
+            read_as_service = subprocess.run(
+                ["/usr/bin/sudo", "-n", "-u", "direwolfctl", "--", "/usr/bin/test", "-r", str(ai_keys)],
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
+            require(read_as_service.returncode == 0, "direwolfctl cannot read the scratch API key file")
+        finally:
+            os.chmod(settings, 0o700)
+            os.chown(settings, 0, 0)
+        for cid in fake_keys:
+            invoke(h, "write_ai_key", json.dumps({"action": "remove", "id": cid}))
+        require(not ai_keys.exists(), "scratch API key file was not removed")
+        print("PASS AI API keys were saved separately with mode 0600, read by direwolfctl, and removed", flush=True)
+
         if m.get("bpq"):
             check_bpq(h, Path(m["bpq"]), backups)
             print("PASS write-bpq saved and backed up a scratch file in /opt/linbpq", flush=True)
@@ -263,7 +309,8 @@ def main():
 
     installed = load_helper()
     live_conf = installed.load_conf_path()
-    live_paths = [installed.ENV, live_conf, installed.BPQ_CONF, installed.BPQ_PROPOSED]
+    live_paths = [installed.ENV, live_conf, installed.BPQ_CONF, installed.BPQ_PROPOSED,
+                  installed.ENV.parent / "ai-api-keys.json"]
     before = snapshot(live_paths)
     live_backups = set(os.listdir(installed.BACKUPS)) if installed.BACKUPS.is_dir() else set()
 

@@ -2,7 +2,7 @@
 
 The **AI helper** is an optional page that answers questions about your station in plain language. It is off until you turn it on.
 
-It uses **Ollama**, a free program that runs AI language models on your own computer. The model can run on the same computer as Dire Wolf, or on another computer on your home network or Tailscale.
+You can choose the AI source under **Active AI source**. By default, it uses **Ollama**, a free program that runs AI language models on your own computer. The model can run on the same computer as Dire Wolf, or on another computer on your home network or Tailscale.
 
 The helper can explain things and suggest changes. It cannot change anything itself.
 
@@ -36,7 +36,7 @@ The helper can be wrong. It may suggest a setting that does not exist or misunde
 
 ## Privacy
 
-Questions and station information go only to the Ollama address you choose. Nothing is sent to an outside AI service by the dashboard.
+Questions and station information go only to the AI source you choose. With Ollama, they go to the Ollama address you entered. If you select an [OpenAI-compatible connection](#openai-compatible-connections), they go to that connection.
 
 If the Ollama address is another computer, the information travels across your network to that computer. Plain http is not encrypted. On your home network or inside Tailscale, that is usually acceptable. Tailscale encrypts traffic between your devices.
 
@@ -140,6 +140,78 @@ The [on-air responder](on-air-responder.md) always uses **Off**, whatever you ch
 
 If you see "The model used its whole answer budget thinking", turn Thinking off, choose another model, or raise the model's answer limit (`num_predict`) or context size (`num_ctx`) on the Ollama server.
 
+## OpenAI-compatible connections
+
+Ollama remains the default. You can also save any number of connections to services that use the OpenAI-style API. Each connection has its own name, base URL, API key and default model. Only one AI source is active at a time: Ollama or one saved connection.
+
+**Cost and privacy:** OpenAI, xAI Grok, OpenRouter and most other cloud services charge for each request. When you use a cloud connection, your questions, station information and received packet text leave your home network and are sent to that provider. Passcodes are still removed from the station information. To see what is sent, open **What the AI sees**. The on-air responder and the Suggest a config change feature use the same active source. AI answers are never transmitted automatically.
+
+### OpenAI
+
+1. Sign in at [OpenAI Platform API keys](https://platform.openai.com/api-keys) and create an API key. Make sure the API account has billing or credits; a ChatGPT subscription may not include API use.
+2. In PacketBeam, open **AI helper** and select **Add connection**.
+3. Set **Service** to **OpenAI**. The **Base URL** fills in as `https://api.openai.com/v1`.
+4. Give the connection a name and paste your key into **API key**.
+5. Select **Load models**, search for a model and choose it.
+6. Select **Test connection**. When it succeeds, select **Save connection**.
+
+### xAI Grok
+
+1. Sign in at the [xAI console](https://console.x.ai/) and create an API key.
+2. In **AI helper**, select **Add connection** and set **Service** to **xAI Grok**.
+3. Check that the base URL is `https://api.x.ai/v1`, name the connection and enter the API key.
+4. Select **Load models**, choose a model, then select **Test connection** and **Save connection**.
+
+### OpenRouter
+
+1. Sign in at [OpenRouter Keys](https://openrouter.ai/keys) and create a key. Add credits if the models you want require them.
+2. In **AI helper**, select **Add connection** and set **Service** to **OpenRouter**.
+3. Check that the base URL is `https://openrouter.ai/api/v1`, name the connection and enter the API key.
+4. Select **Load models**. OpenRouter has a long list, so use **Search models** to find one, then choose it.
+5. Select **Test connection**, then **Save connection**.
+
+### Custom base URL
+
+1. Start your server. In LM Studio, start the local server; its default address is `http://127.0.0.1:1234/v1`. vLLM commonly uses `http://127.0.0.1:8000/v1`.
+2. In **AI helper**, select **Add connection** and set **Service** to **Custom base URL**.
+3. Enter a **Connection name** and the **Base URL**. If the server is on another computer, use that computer's address. The address normally ends in `/v1`. PacketBeam adds `/chat/completions` and `/models`.
+4. Leave **API key** empty if the local server does not need one. Otherwise enter the key.
+5. Select **Load models**, choose a model, select **Test connection**, then **Save connection**.
+
+If the service does not list its models, type the model name into **Default model**.
+
+### Use, change or remove a connection
+
+- To start using a connection, select **Use this connection** on its card. Check **Turn on the AI helper** and select **Save settings**. You can also choose a source under **Active AI source** and select **Save settings**.
+- Each saved connection has its own **Load models** and **Test connection** buttons. Loading models does not generate text. Testing sends one tiny prompt without station information, which a cloud provider may charge for.
+- Select **Edit** to rename a connection or change its address, model or key. Leave the API key field blank to keep the saved key. If you change the address, enter the key again so the old key is not sent to a different server.
+- To delete only a key, edit the connection and select **Remove key**. The key is removed immediately.
+- To delete a connection and its key, select **Remove** on its card. Removing the active connection turns the AI helper off.
+- To return to local AI, set **Active AI source** to **Ollama (local)** and select **Save settings**. Your connections and Ollama settings are kept.
+
+Addresses must start with `http://` or `https://`. Use `https://` for services on the internet. If an address outside your local network uses unencrypted HTTP, PacketBeam warns you because an API key and your questions could be read along the way.
+
+### How API keys are stored
+
+All connection keys are stored in `/etc/packetbeam/ai-api-keys.json`, one entry per connection. The file is owned by the `direwolfctl` service account and has permissions `0600`. The dashboard saves keys through PacketBeam's root helper. The browser shows only whether a key is saved and, for keys long enough to hide safely, its last four characters. Keys are not included in configuration backups, diffs, logs or dashboard responses. Upgrading keeps saved connections and keys.
+
+### Thinking and compatibility
+
+Some cloud models return reasoning separately or put it between `<think>` tags. PacketBeam keeps reasoning out of the answer. With **Thinking** on, the chat shows the reasoning in its separate section. If a model rejects an optional setting such as `temperature` or `max_tokens`, PacketBeam retries with a compatible request. If a prompt is too long for the model, PacketBeam retries once with a shorter prompt.
+
+### Connection errors
+
+| Error | What to do |
+| --- | --- |
+| HTTP 401 | The API key was rejected. Copy a valid key from the same provider and edit the connection. |
+| HTTP 402 or insufficient credits | Add credits or change your spending limit with the provider, or switch to Ollama. |
+| HTTP 403 | Check the key's permissions, or choose another model. |
+| HTTP 404 | Select **Load models** and choose another model. For a custom server, check the base URL. |
+| HTTP 429 | Wait a minute and try again. |
+| HTTP 500, 502, 503 | The provider has a problem. Try again later. |
+| DNS, network or TLS error | Check the address, the internet connection, this computer's date and time, and its certificates. |
+
+
 ## Set it up in the dashboard
 
 1. Open **AI helper**.
@@ -161,7 +233,7 @@ For safety, the dashboard connects only to Ollama addresses on:
 - private home networks (10.x.x.x, 172.16.x.x to 172.31.x.x, 192.168.x.x)
 - Tailscale (100.64.x.x to 100.127.x.x)
 
-Public internet addresses are refused. See [Security](security.md#ai-helper).
+Public internet addresses are refused for Ollama. OpenAI-compatible connections can use public addresses. See [Security](security.md#ai-helper).
 
 ## If it does not work
 
