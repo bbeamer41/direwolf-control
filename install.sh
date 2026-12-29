@@ -41,6 +41,11 @@ install -o root -g root -m 0644 "$ROOT/deploy/direwolf-control.service" /etc/sys
 
 install -d -o root -g root -m 0750 "$ETC"
 install -d -o direwolfctl -g direwolfctl -m 0750 "$STATE"
+
+# Remove leftover secrets from the retired second AI backend in 0.3.1.
+# The Ollama token ($STATE/ai-token) is kept.
+rm -f -- "$STATE/ai-llamacpp-key" "$STATE/.ai-llamacpp-key.tmp" \
+         "$ETC/ai-llamacpp-key" "$ETC/.ai-llamacpp-key.tmp"
 install -d -o root -g root -m 0700 "$STATE/backups"
 
 if [ ! -f "$ETC/control.env" ]; then

@@ -405,5 +405,62 @@ class AiHttpTests(unittest.TestCase):
             self.assertIn("missing", detail)
 
 
+class MigrationTests(unittest.TestCase):
+    def test_retired_backend_falls_back_to_saved_ollama(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            ai.save_token(state, "example-ollama-token")
+            (state / "ai-llamacpp-key").write_text("example-retired-key\n")
+            (state / "ai.json").write_text(json.dumps({
+                "enabled": True, "backend": "llamacpp", "url": "http://10.0.0.9:8081",
+                "model": "/models/other.gguf", "timeout": 90,
+                "backends": {
+                    "ollama": {"url": "http://10.0.0.5:11434", "model": "tiny-test:latest"},
+                    "llamacpp": {"url": "http://10.0.0.9:8081", "model": "/models/other.gguf"},
+                },
+            }))
+            expected = {"enabled": True, "url": "http://10.0.0.5:11434", "model": "tiny-test:latest", "timeout": 90}
+            self.assertEqual(ai.load_settings(state), expected)
+            ai.remove_obsolete_secrets(state)
+            self.assertEqual(json.loads((state / "ai.json").read_text()), expected)
+            self.assertFalse((state / "ai-llamacpp-key").exists())
+            self.assertEqual(ai.load_token(state), "example-ollama-token")
+            ai.remove_obsolete_secrets(state)
+            self.assertEqual(ai.load_settings(state), expected)
+
+    def test_retired_backend_without_saved_ollama_uses_defaults(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            (state / "ai.json").write_text(json.dumps({
+                "enabled": True, "backend": "llamacpp", "url": "http://10.0.0.9:8081",
+                "model": "/models/other.gguf", "timeout": 60,
+            }))
+            settings = ai.load_settings(state)
+            self.assertEqual(settings, {"enabled": False, "url": ai.DEFAULT_URL, "model": "", "timeout": 60})
+            with self.assertRaises(ai.AIError):
+                ai.validate_settings({"backend": "llamacpp"}, settings)
+
+    def test_cleanup_keeps_ollama_settings_and_does_not_follow_links(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            original = {"enabled": True, "url": "http://10.0.0.5:11434", "model": "tiny-test:latest", "timeout": 120}
+            (state / "ai.json").write_text(json.dumps(dict(original, backend="ollama", backends={
+                "ollama": {"url": original["url"], "model": original["model"]},
+                "llamacpp": {"url": "http://10.0.0.9:8081", "model": "other"},
+            })))
+            ai.save_token(state, "example-ollama-token")
+            (state / "ai-llamacpp-key").symlink_to(state / "ai-token")
+            ai.remove_obsolete_secrets(state)
+            self.assertFalse((state / "ai-llamacpp-key").is_symlink())
+            self.assertEqual(ai.load_token(state), "example-ollama-token")
+            self.assertEqual(json.loads((state / "ai.json").read_text()), original)
+
+    def test_new_install_cleanup_does_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "missing"
+            ai.remove_obsolete_secrets(state)
+            self.assertFalse(state.exists())
+
+
 if __name__ == "__main__":
     unittest.main()

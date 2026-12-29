@@ -93,7 +93,7 @@ def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 
 class Handler(BaseHTTPRequestHandler):
     """Handle browser and API requests for one connection."""
-    server_version = "DirewolfControl/0.3.1"
+    server_version = "DirewolfControl/0.3.2"
     sys_version = ""
     timeout = 30
 
@@ -686,8 +686,7 @@ class Handler(BaseHTTPRequestHandler):
             elif isinstance(data.get("token"), str) and data["token"].strip():
                 token_change = data["token"].strip()
             if token_change is not None:
-                # Each backend keeps its own secret file.
-                ai.save_token(STATE_DIR, token_change, values["backend"])
+                ai.save_token(STATE_DIR, token_change)
             ai.save_settings(STATE_DIR, values)
         except ai.AIError as exc:
             self._json({"error": exc.message}, exc.status)
@@ -701,36 +700,19 @@ class Handler(BaseHTTPRequestHandler):
         self._json(payload)
 
     def _ai_test(self, data: dict) -> None:
-        """Test an AI server address. Uses the typed backend and address, or the saved ones."""
-        saved = ai.load_settings(STATE_DIR)
-        if "backend" in data:
-            raw = data.get("backend")
-            if not isinstance(raw, str) or raw.strip().lower() not in ai.KNOWN_BACKEND_NAMES:
-                self._json({"error": "Choose either Ollama or llama.cpp as the AI backend."}, 400)
-                return
-            backend = ai.normalize_backend(raw)
-        else:
-            backend = saved["backend"]
-        saved_url = saved["backends"][backend]["url"]
-        url = data.get("url") if isinstance(data.get("url"), str) and data.get("url").strip() else saved_url
+        """Test an Ollama address. Uses the typed address, or the saved one."""
+        url = data.get("url") if isinstance(data.get("url"), str) and data.get("url").strip() else ai.load_settings(STATE_DIR)["url"]
         if isinstance(data.get("token"), str) and data["token"].strip():
             token = data["token"].strip()
         elif data.get("clear_token") is True:
             token = ""
         else:
-            token = ai.load_token(STATE_DIR, backend)
-        result = ai.backend_for(backend).probe(url, token)
-        if "model" in data and isinstance(data.get("model"), str):
-            model = data["model"]
-        elif backend == saved["backend"]:
-            model = saved["model"]
-        else:
-            model = saved["backends"][backend]["model"]
-        if result.get("models") is not None and model and result.get("reachable") and not result.get("loading") \
-                and model not in {m["name"] for m in result["models"]}:
+            token = ai.load_token(STATE_DIR)
+        result = ai.probe(url, token)
+        model = data.get("model") if isinstance(data.get("model"), str) else ai.load_settings(STATE_DIR)["model"]
+        if result.get("ok") and model and model not in {m["name"] for m in result["models"]}:
             result["model_missing"] = True
-            label = ai.BACKEND_LABELS[backend]
-            result["message"] += f" The selected model {model} is not {'installed' if backend == ai.BACKEND_OLLAMA else 'loaded'} on that {label} server."
+            result["message"] += f" The selected model {model} is not installed there."
         self._json(result)
 
     def _ai_chat(self, data: dict, suggest: bool) -> None:
@@ -743,7 +725,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": "Choose a model in the AI helper settings first."}, 409)
             return
         try:
-            target = ai.backend_for_settings(settings).check_url(settings["url"])
+            target = ai.check_url(settings["url"])
         except ai.AIError as exc:
             self._json({"error": exc.message}, exc.status)
             return
@@ -963,10 +945,8 @@ def station_context() -> str:
 
 def ai_settings_payload() -> dict:
     values = ai.load_settings(STATE_DIR)
-    values["token_set"] = ai.token_set(STATE_DIR, values["backend"])
-    values["default_url"] = ai.backend_for_settings(values).default_url
-    values["default_urls"] = {name: backend.default_url for name, backend in ai.BACKENDS.items()}
-    values["tokens_set"] = {name: ai.token_set(STATE_DIR, name) for name in ai.BACKENDS}
+    values["token_set"] = ai.token_set(STATE_DIR)
+    values["default_url"] = ai.DEFAULT_URL
     return values
 
 
@@ -975,25 +955,15 @@ def ai_health_check() -> tuple:
     settings = ai.load_settings(STATE_DIR)
     if not settings["enabled"]:
         return ("AI helper", True, "Disabled. The AI helper is optional and turned off.", "")
-    backend = settings["backend"]
-    label = ai.BACKEND_LABELS[backend]
-    result = ai.backend_for(backend).probe(settings["url"], ai.load_token(STATE_DIR, backend), timeout=5)
-    if result.get("loading"):
-        return ("AI helper", False, f"Enabled. {label} is reachable, but the model is still loading.",
-                "Wait for llama-server to finish loading the model, then run the health check again.")
+    result = ai.probe(settings["url"], ai.load_token(STATE_DIR), timeout=5)
     if not result.get("reachable"):
-        return ("AI helper", False, f"Enabled, but {label} is not reachable. " + result["message"],
-                f"Open AI helper, check the {label} address, and use Test connection.")
+        return ("AI helper", False, "Enabled, but Ollama is not reachable. " + result["message"],
+                "Open AI helper, check the Ollama address, and use Test connection.")
     names = {m["name"] for m in result.get("models", [])}
     if not settings["model"] or settings["model"] not in names:
         chosen = settings["model"] or "(none)"
-        return ("AI helper", False, f"{label} is reachable, but the selected model {chosen} is missing.",
-                "Open AI helper and choose one of the listed models.")
-    if backend == ai.BACKEND_LLAMA:
-        if not result.get("ok"):
-            return ("AI helper", False, "llama.cpp is reachable, but it did not report that the model is ready.",
-                    "Check the llama-server log, then use Test connection on the AI helper page.")
-        return ("AI helper", True, f"Reachable. llama.cpp model loaded: {settings['model']}.", "")
+        return ("AI helper", False, f"Ollama is reachable, but the selected model {chosen} is missing.",
+                "Open AI helper and choose one of the installed models.")
     return ("AI helper", True, f"Reachable. Ollama {result.get('version', '')}, model {settings['model']}.", "")
 
 
@@ -1477,6 +1447,7 @@ TEMPLATES = {
 def serve() -> None:
     """Load settings and run the multithreaded dashboard server."""
     reload_settings()
+    ai.remove_obsolete_secrets(STATE_DIR)
     bind = settings.get("BIND", "0.0.0.0")
     port = int(settings.get("PORT", "8765"))
     httpd = ThreadingHTTPServer((bind, port), Handler)

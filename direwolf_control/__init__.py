@@ -4,4 +4,4 @@ The package version below is the single release version. Keep it in sync
 with the server version string and CHANGELOG.md when releasing.
 """
 
-__version__ = "0.3.1"
+__version__ = "0.3.2"

@@ -140,29 +140,23 @@
     <section id="view-ai" class="view hidden">
       <div class="card">
         <h2>AI helper</h2>
-        <p class="muted">Ask questions about your station. The helper uses Ollama or llama.cpp, which run AI models on your own computer or another computer on your network. It can explain things and suggest changes, but it cannot change settings, start Dire Wolf, or transmit. It can be wrong, so always read the diff before saving. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/ai-assistant.md" target="_blank" rel="noopener noreferrer">Read the AI helper guide</a></p>
+        <p class="muted">Ask questions about your station. The helper uses Ollama, which runs AI models on your own computer or another computer on your network. It can explain things and suggest changes, but it cannot change settings, start Dire Wolf, or transmit. It can be wrong, so always read the diff before saving. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/ai-assistant.md" target="_blank" rel="noopener noreferrer">Read the AI helper guide</a></p>
         <p id="ai-state" class="help"></p>
       </div>
 
       <div class="card">
         <h3>Settings</h3>
         <label><input id="ai-enabled" type="checkbox" class="check-inline"> Turn on the AI helper</label>
-        <label for="ai-backend">AI backend</label>
-        <select id="ai-backend">
-          <option value="ollama">Ollama</option>
-          <option value="llamacpp">llama.cpp (llama-server)</option>
-        </select>
-        <label for="ai-url" id="ai-url-label">Ollama address</label>
+        <label for="ai-url">Ollama address</label>
         <input id="ai-url" placeholder="http://127.0.0.1:11434" spellcheck="false">
-        <p class="help" id="ai-url-help">Use http://127.0.0.1:11434 if Ollama runs on this computer. For another computer on your home network or Tailscale, use its address, for example http://192.168.1.50:11434. Only local addresses are allowed.</p>
-        <p class="help hidden" id="ai-llama-warning">Port 8080 is also used by LinBPQ on this station computer. If llama-server runs on the same computer as LinBPQ, start it on another port, for example 8081, and enter that port here. An address ending in /v1 is fine too.</p>
+        <p class="help">Use http://127.0.0.1:11434 if Ollama runs on this computer. For another computer on your home network or Tailscale, use its address, for example http://192.168.1.50:11434. Only local addresses are allowed.</p>
         <div class="row mt-07"><button type="button" class="secondary" id="ai-test">Test connection</button></div>
         <p id="ai-test-result" class="help"></p>
         <label for="ai-model">Model</label>
         <select id="ai-model"><option value="">Test the connection to list models</option></select>
         <label for="ai-timeout">Timeout in seconds (optional)</label>
         <input id="ai-timeout" type="number" min="5" max="600" placeholder="120">
-        <label for="ai-token" id="ai-token-label">Access token (optional)</label>
+        <label for="ai-token">Access token (optional)</label>
         <input id="ai-token" type="password" autocomplete="off" placeholder="Only needed if Ollama is behind a proxy that requires a token">
         <p class="help" id="ai-token-state"></p>
         <label><input id="ai-clear-token" type="checkbox" class="check-inline"> Remove the saved token</label>
