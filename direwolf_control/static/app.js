@@ -290,6 +290,7 @@ function renderWizard() {
   } else if (state.wizard === 2) {
     body.innerHTML = "<p>Choose the sound device. If a Digirig is connected, it is suggested automatically. Detection only lists devices.</p><label>ADEVICE</label><select id='wiz-audio'></select>" + helpLine("ADEVICE") + "<p id='wiz-digi' class='help'></p>";
     loadAudio().then(() => {
+      if (!$("wiz-audio")) return;
       $("wiz-audio").innerHTML = $("adevice").innerHTML;
       $("wiz-audio").value = state.wizAudio || $("adevice").value;
       $("wiz-digi").textContent = $("digirig-note").textContent;
@@ -297,6 +298,7 @@ function renderWizard() {
   } else if (state.wizard === 3) {
     body.innerHTML = "<p>Choose how the radio is keyed. For a Digirig, RTS on the CP210x serial port is the usual choice. This wizard does not open that port.</p><label>PTT</label><select id='wiz-ptt'></select>" + helpLine("PTT");
     loadAudio().then(() => {
+      if (!$("wiz-ptt")) return;
       $("wiz-ptt").innerHTML = $("ptt").innerHTML;
       $("wiz-ptt").value = state.wizPtt || $("ptt").value;
     });
