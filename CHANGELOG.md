@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.12 - 2026-12-29
+
+- Fixed reading `direwolf.conf` through the root helper. Because of buffering, the helper sent its status line after the configuration when the configuration was small, so the dashboard could show an extra `OK` at the end. The new permission self-test detected this.
+
 ## 0.4.11 - 2026-12-29
 
 - Fixed the permission self-test failing when the installer ran it from a PacketBeam source directory that other users could not read. The `packetbeam` command now always uses the installed copy of PacketBeam.

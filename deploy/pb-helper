@@ -88,6 +88,7 @@ def read_conf() -> int:
         _helper_error("Could not read the Dire Wolf configuration", path, exc)
         return 1
     sys.stdout.write("OK\n")
+    sys.stdout.flush()
     sys.stdout.buffer.write(data)
     sys.stdout.buffer.flush()
     return 0

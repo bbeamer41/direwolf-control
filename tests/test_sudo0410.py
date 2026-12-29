@@ -374,5 +374,26 @@ class InstallerSudoTests(unittest.TestCase):
         self.assertIn("previous PacketBeam rules were restored", result.stderr)
 
 
+class HelperOutputOrderTests(unittest.TestCase):
+    def test_configuration_header_comes_before_content_with_buffered_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            conf = base / "direwolf.conf"
+            content = b"MYCALL N0CALL" + bytes([10])
+            conf.write_bytes(content)
+            code = (
+                "import os, sys, types\n"
+                "from pathlib import Path\n"
+                "h = types.ModuleType('h')\n"
+                "exec(compile(Path(sys.argv[1]).read_text(), sys.argv[1], 'exec'), h.__dict__)\n"
+                "h.load_conf_path = lambda: Path(sys.argv[2])\n"
+                "h.read_conf()\n"
+            )
+            proc = subprocess.run([sys.executable, "-c", code, str(ROOT / "deploy/pb-helper"), str(conf)],
+                                  capture_output=True, timeout=10)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertEqual(proc.stdout, b"OK" + bytes([10]) + content)
+
+
 if __name__ == "__main__":
     unittest.main()
