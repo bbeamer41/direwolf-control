@@ -288,11 +288,14 @@ def read_bpq() -> int:
             except OSError:
                 print("Could not read the LinBPQ configuration.", file=sys.stderr)
                 return 1
-            sys.stdout.write(label + "\n")
+            sys.stdout.flush()
+            sys.stdout.buffer.write(label.encode() + b"\n")
             sys.stdout.buffer.write(data)
             sys.stdout.buffer.flush()
             return 0
-    sys.stdout.write("MISSING\n")
+    sys.stdout.flush()
+    sys.stdout.buffer.write(b"MISSING\n")
+    sys.stdout.buffer.flush()
     return 0
 
 
