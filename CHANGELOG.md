@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 - 2026-12-29
+
+- Added an optional AI helper that connects to Ollama on this computer or another computer on the local network or Tailscale. It is off by default.
+- Added AI helper settings with a connection test, a model picker, an optional timeout, and an optional access token that is stored privately and never shown again.
+- The AI address guard allows only loopback, private network, and Tailscale addresses, connects to the checked address, follows no redirects, and limits reply sizes and time.
+- Added a chat panel with streamed answers, Explain buttons for health check problems, configuration checks, setting descriptions, and log lines, and a view of the station information sent to the model.
+- Configuration suggestions from the AI are shown only in the normal diff preview and are never saved automatically. The AI cannot control Dire Wolf or transmit.
+- Passcodes are removed from the configuration and log lines sent to the model.
+- Added an AI helper item to the health check, and limited AI requests and simultaneous answers.
+- Added the AI helper guide and updated the roadmap: first receive moves to v0.3, and later milestones move by one.
+
 ## 0.1.2 - 2026-12-29
 
 - Added beginner-friendly documentation covering installation, the setup wizard, Digirig hardware, configuration, beacons, digipeaters, iGates, daily use, and troubleshooting.
