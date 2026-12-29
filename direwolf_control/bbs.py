@@ -40,7 +40,7 @@ class BBSError(ValueError):
 
 def _clean(value, limit: int = 200) -> str:
     text = "" if value is None else str(value)
-    if any(ch in text for ch in "\r\n\x00"):
+    if any(ch in text for ch in "\r\n\x00\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"):
         raise BBSError("Values must be a single line.")
     text = text.strip()
     if len(text) > limit:
