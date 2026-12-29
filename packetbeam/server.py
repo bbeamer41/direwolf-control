@@ -126,7 +126,7 @@ def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 
 class Handler(BaseHTTPRequestHandler):
     """Handle browser and API requests for one connection."""
-    server_version = "PacketBeam/0.4.6"
+    server_version = "PacketBeam/0.4.7"
     sys_version = ""
     timeout = 30
 
@@ -407,6 +407,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/forms/preview":
             self._forms_preview(data)
             return
+        if path == "/api/config/starter":
+            self._starter(data)
+            return
         if path == "/api/send":
             self._send_packet(data)
             return
@@ -620,15 +623,18 @@ class Handler(BaseHTTPRequestHandler):
             return
         mark_setup_complete()
         state = system.unit_state()
+        if state["running"]:
+            saved_message = "Saved. Dire Wolf is running, so restart it when you are ready for the change to take effect. Saving did not restart it."
+        elif not state["installed"]:
+            saved_message = "Saved. Dire Wolf isn't installed on this machine, so nothing was started. Install it with: sudo apt install direwolf"
+        else:
+            saved_message = "Saved. Dire Wolf is not running, so the change will be used the next time it starts."
         self._json({
             "ok": True,
             "backup": message,
+            "setup_complete": True,
             "restart_needed": bool(state["running"]),
-            "message": (
-                "Saved. Dire Wolf is running, so restart it when you are ready for the change to take effect. Saving did not restart it."
-                if state["running"] else
-                "Saved. Dire Wolf is not running, so the change will be used the next time it starts."
-            ),
+            "message": saved_message,
             "issues": [i.as_dict() for i in issues],
         })
 
@@ -666,16 +672,60 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self._json({"error": f"Invalid value for {directive}."}, 400)
                 return
-        proposed = conf.replace_directives(current, replacements)
+        starter = not exists
+        if starter:
+            # No file yet: build a complete starter configuration instead of a few loose lines.
+            base, problem = starter_from_lines(replacements)
+            if problem:
+                self._json({"error": problem}, 400)
+                return
+            replacements = {k: v for k, v in replacements.items() if k not in {"MYCALL", "MODEM", "ADEVICE", "PTT"}}
+            proposed = conf.replace_directives(base, replacements) if replacements else base
+        else:
+            proposed = conf.replace_directives(current, replacements)
         if "IGLOGIN" in replacements and replacements["IGLOGIN"]:
             proposed = restore_masked_passcode(proposed, current)
         issues = conf.validate(proposed)
         self._json({
+            "exists": exists,
+            "starter": starter,
             "content": conf.mask_iglogin(proposed),
             "diff": conf.unified_diff(conf.mask_iglogin(current), conf.mask_iglogin(proposed), conf_path()),
             "issues": [i.as_dict() for i in issues],
             "errors": sum(1 for i in issues if i.level == "error"),
             "unchanged": current == proposed,
+        })
+
+    def _starter(self, data: dict) -> None:
+        """Return a starter configuration for the Generate starter config button. Nothing is saved."""
+        exists, current, err = system.read_conf()
+        if err:
+            self._json({"error": friendly_conf_error(err)}, 500)
+            return
+        values = {}
+        for key in ("mycall", "modem", "audio", "ptt"):
+            value = data.get(key, "")
+            if value is None:
+                value = ""
+            if not isinstance(value, str) or has_line_break(value) or "\x00" in value:
+                self._json({"error": "Starter settings must be single lines of text."}, 400)
+                return
+            values[key] = value.strip()
+        if not values["audio"]:
+            digirig = system.detect_digirig(system.alsa_devices(), system.usb_devices(), system.serial_candidates())
+            values["audio"] = digirig.get("suggested_adevice") or ""
+        problem = starter_problem(values["mycall"], values["modem"])
+        if problem:
+            self._json({"error": problem}, 400)
+            return
+        content = conf.starter_config(values["mycall"], values["modem"], values["audio"], values["ptt"])
+        issues = conf.validate(content)
+        self._json({
+            "exists": exists,
+            "content": content,
+            "diff": conf.unified_diff(conf.mask_iglogin(current), content, conf_path()),
+            "issues": [i.as_dict() for i in issues],
+            "errors": sum(1 for i in issues if i.level == "error"),
         })
 
     def _send_packet(self, data: dict) -> None:
@@ -1557,6 +1607,38 @@ def mark_setup_complete() -> None:
     (STATE_DIR / "setup-complete").write_text("done\n", encoding="utf-8")
 
 
+DIREWOLF_INSTALL_HINT = (
+    "To install it on Ubuntu or Debian, run: sudo apt install direwolf. "
+    "PacketBeam will not install or start Dire Wolf automatically. "
+    "You can still create and save the configuration before installing it."
+)
+
+
+def starter_problem(mycall: str, modem: str) -> str:
+    """Return a problem with starter settings, or an empty string."""
+    if mycall and not conf.CALL_RE.match(mycall):
+        return f"{mycall} is not a valid callsign. Use 1 to 6 letters or digits, optionally followed by -0 through -15."
+    if modem and modem not in conf.STARTER_MODEMS:
+        return "Choose a modem speed of 1200, 9600, or 300."
+    return ""
+
+
+def starter_from_lines(replacements: dict) -> tuple[str, str]:
+    """Build a starter configuration from wizard form lines."""
+    def first(name: str) -> str:
+        value = replacements.get(name)
+        if not value:
+            return ""
+        parts = value[0].strip().split(None, 1)
+        return parts[1].strip() if len(parts) > 1 else ""
+
+    mycall, modem = first("MYCALL"), first("MODEM")
+    problem = starter_problem(mycall, modem)
+    if problem:
+        return "", problem
+    return conf.starter_config(mycall, modem, first("ADEVICE"), first("PTT")), ""
+
+
 def status_payload() -> dict:
     """Collect service and configuration status for the Status page."""
     state = system.unit_state()
@@ -1565,7 +1647,7 @@ def status_payload() -> dict:
     state["conf_exists"] = exists
     state["conf_error"] = err
     if not state["installed"]:
-        state["summary"] = "Dire Wolf is not installed on this machine."
+        state["summary"] = "Dire Wolf isn't installed on this machine."
     elif not state["running"]:
         state["summary"] = "Dire Wolf is installed but not running."
     else:
@@ -1655,8 +1737,8 @@ def health_payload() -> dict:
     add(
         "Dire Wolf installed",
         state["installed"],
-        f"Version {state['version']}." if state["installed"] and state["version"] else ("Installed." if state["installed"] else "The direwolf program was not found."),
-        "" if state["installed"] else "Install Ubuntu's direwolf package, and leave the service stopped until the radio setup is ready.",
+        f"Version {state['version']}." if state["installed"] and state["version"] else ("Installed." if state["installed"] else "Dire Wolf isn't installed on this machine."),
+        "" if state["installed"] else DIREWOLF_INSTALL_HINT,
     )
     add(
         "Dire Wolf service",
@@ -1667,8 +1749,8 @@ def health_payload() -> dict:
     add(
         "Configuration file",
         exists and not err,
-        conf_path() + (" is present." if exists else " is missing."),
-        "" if exists else "Create /etc/direwolf.conf from the package sample before starting Dire Wolf.",
+        conf_path() + (" is present." if exists else " has not been created yet."),
+        "" if exists else "Open the setup wizard, or select Generate starter config on the Configuration page, then review and save the file.",
     )
     errors = [i for i in issues if i.level == "error"]
     add(

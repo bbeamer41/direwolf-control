@@ -52,6 +52,7 @@
       <div class="card">
         <h2>Dire Wolf</h2>
         <p id="status-summary" class="muted"></p>
+        <div class="banner dw-missing hidden" role="status"></div>
         <div class="grid" id="status-grid"></div>
         <div class="row mt-1">
           <button type="button" data-action="start">Start</button>
@@ -75,17 +76,19 @@
     </section>
 
     <section id="view-health" class="view hidden">
-      <div class="card"><h2>Health check</h2><p class="muted">A plain-language check of this machine. It lists devices and does not open the serial port or play audio. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/using-the-dashboard.md#health-check" target="_blank" rel="noopener noreferrer">What each check means</a></p><div id="health"></div></div>
+      <div class="card"><h2>Health check</h2><p class="muted">A plain-language check of this machine. It lists devices and does not open the serial port or play audio. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/using-the-dashboard.md#health-check" target="_blank" rel="noopener noreferrer">What each check means</a></p><div class="banner dw-missing hidden" role="status"></div><div id="health"></div></div>
     </section>
 
     <section id="view-config" class="view hidden">
       <div class="card">
         <h2>direwolf.conf</h2>
         <p class="muted" id="conf-path"></p>
+        <div class="banner dw-missing hidden" role="status"></div>
         <p class="help">Saving keeps a timestamped backup and does not restart Dire Wolf. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/configuration.md" target="_blank" rel="noopener noreferrer">Configuration guide</a> <a href="https://github.com/wb2osz/direwolf/blob/master/doc/User-Guide.pdf" target="_blank" rel="noreferrer">Dire Wolf User Guide</a></p>
         <textarea id="conf-text" spellcheck="false"></textarea>
         <div class="row mt-07">
           <button type="button" id="conf-preview">Preview diff</button>
+          <button type="button" class="secondary hidden" id="conf-starter">Generate starter config</button>
           <button type="button" class="secondary" id="conf-reveal">Reveal iGate passcode</button>
           <button type="button" class="secondary" id="conf-reload">Reload</button>
         </div>

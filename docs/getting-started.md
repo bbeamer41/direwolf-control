@@ -81,7 +81,17 @@ WantedBy=multi-user.target
 
 Use `which direwolf` to check the program path. Then run `sudo systemctl daemon-reload`. Leave the service stopped.
 
+## If Dire Wolf is not installed yet
+
+You can install and open PacketBeam before Dire Wolf is installed. The dashboard then shows **Dire Wolf isn't installed on this machine**, with the install command `sudo apt install direwolf`. PacketBeam does not install or start Dire Wolf for you.
+
+You can still use the setup wizard to create and save `/etc/direwolf.conf`. Saving that file finishes setup. Install Dire Wolf before you try to start it.
+
 ## Create the first configuration file
+
+If there is no configuration file, the setup wizard prepares a starter one. You can also use **Generate starter config** on the **Configuration** page. Review the diff and save it to create `/etc/direwolf.conf`.
+
+You can also copy the sample file from the Ubuntu package.
 
 The dashboard edits `/etc/direwolf.conf`. The Ubuntu package includes a sample file. Copy it only if you do not already have a configuration:
 

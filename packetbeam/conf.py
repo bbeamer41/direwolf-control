@@ -332,3 +332,54 @@ def replace_directives(text: str, replacements: dict[str, list[str] | None]) -> 
 def set_single(text: str, directive: str, line: str | None) -> str:
     """Replace all active lines for one directive, or remove them when line is None."""
     return replace_directives(text, {directive: None if line is None else [line]})
+
+
+STARTER_MODEMS = {"1200", "9600", "300"}
+
+
+def starter_config(mycall: str = "", modem: str = "1200", audio: str = "", ptt: str = "") -> str:
+    """Return a complete, receive-only starter configuration for a new installation.
+
+    The callsign falls back to the placeholder N0CALL. PTT is written only when
+    one was chosen. No beacons, digipeating, or iGate settings are included.
+    """
+    call = (mycall or "").strip().upper() or "N0CALL"
+    speed = (modem or "").strip() or "1200"
+    lines = [
+        "# Dire Wolf configuration created by the PacketBeam setup wizard.",
+        "# Review it before starting Dire Wolf. Saving it does not start Dire Wolf.",
+        "",
+    ]
+    if audio.strip():
+        lines.append("# Sound device used for receiving and transmitting.")
+        lines.append("ADEVICE " + audio.strip())
+    else:
+        lines.append("# No sound device was chosen. Dire Wolf uses the default sound card.")
+        lines.append("# Set ADEVICE to the radio interface, for example a Digirig.")
+    lines += [
+        "ACHANNELS 1",
+        "CHANNEL 0",
+        "",
+        "MYCALL " + call,
+        "MODEM " + speed,
+        "",
+    ]
+    if ptt.strip():
+        lines.append("PTT " + ptt.strip())
+    else:
+        lines.append("# No PTT device chosen, so Dire Wolf cannot key the radio.")
+        lines.append("# Add a PTT line, for example PTT /dev/ttyUSB0 RTS, before transmitting.")
+    lines += [
+        "",
+        "TXDELAY 30",
+        "TXTAIL 10",
+        "",
+        "# Other programs, such as PacketBeam, connect to Dire Wolf over KISS TCP.",
+        "KISSPORT 8001",
+        "# The AGW port is disabled.",
+        "AGWPORT 0",
+        "",
+        "# No beacons, no digipeating, and no APRS-IS iGate.",
+        "",
+    ]
+    return "\n".join(lines)

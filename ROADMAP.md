@@ -22,6 +22,7 @@ Each milestone ships as its own GitHub release, with docs updated in the same re
 
 - **v0.4.5**: polish pass over the BBS tools, password flow, installer, and uninstall script.
 - **v0.4.6**: fix password and configuration saves under systemd protection.
+- **v0.4.7**: first-run setup wizard fixes, a starter configuration when none exists, and a notice when Dire Wolf is not installed.
 
 ## v0.5: AI on the BBS
 
@@ -51,3 +52,7 @@ There is no 1.0 until the full station works on the Raspberry Pi, is fully secur
 
 - Weekly check for new Dire Wolf releases. Upgrades happen only when the station owner says so.
 - Docs and the changelog are updated in every release.
+
+## Later: hardware TNC mode
+
+- Support radios that have a built-in KISS TNC, such as the Kenwood TM-D700 connected over serial, as an alternative to Dire Wolf. PacketBeam would talk to the radio's own TNC instead of using a sound card. This is not built yet.

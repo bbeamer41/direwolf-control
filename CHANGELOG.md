@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.7 - 2026-12-29
+
+- The setup wizard no longer includes a password step. The password is set on the first-login screen, and it can be changed later with **Change password**.
+- When `direwolf.conf` does not exist, finishing the wizard now puts a complete starter configuration in the editor: the callsign from the wizard, or `N0CALL` if it was left empty; the chosen or detected sound device; `MODEM 1200` unless another speed was chosen; `KISSPORT 8001`; and `AGWPORT 0`. PTT is included only if it was chosen, and no beacons, digipeating, or iGate settings are added. The diff shows the whole new file, and saving creates it. Previously the editor stayed empty, the diff said "No changes.", and setup could not be finished.
+- The wizard reloads the Configuration page before placing its proposal in the editor, so the reload can no longer clear the proposal. The same fix applies to proposals from the Audio page and the AI helper.
+- If the configuration file does not exist and the editor is empty, the Configuration page shows **Generate starter config**. Previewing an empty editor in that state explains what to do instead of saying "No changes."
+- The wizard checks the callsign before continuing and keeps the chosen modem speed when you go back.
+- If Dire Wolf is not installed, the Status, Configuration, and Health check pages say so and show `sudo apt install direwolf`. PacketBeam does not install or start Dire Wolf. Setup can still be finished by saving a configuration.
+- Saving a configuration when Dire Wolf is not installed no longer says the change will be used the next time Dire Wolf starts.
+
 ## 0.4.6 - 2026-12-29
 
 - Fixed an error that prevented saving a new dashboard password, including at first login. The root helper inherited the dashboard service's read-only `/etc` under `ProtectSystem=full`. The service now allows writes only to the specific locations the helper needs, while keeping `ProtectSystem=full`.

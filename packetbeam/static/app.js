@@ -1,5 +1,5 @@
 /* PacketBeam browser interface: dashboard pages, configuration editor, and setup wizard. */
-const state = { csrf: "", status: null, events: null, wizard: 0, forms: null, help: {}, wizCall: "", wizModem: "1200", wizAudio: "", wizPtt: "", wizContent: "" };
+const state = { csrf: "", status: null, events: null, wizard: 0, forms: null, help: {}, wizCall: "", wizModem: "1200", wizAudio: "", wizPtt: "", wizPttTouched: false, wizContent: "", confExists: true, confSeq: 0 };
 const GUIDE = "https://github.com/wb2osz/direwolf/blob/master/doc/User-Guide.pdf";
 // Documentation opens only when the user follows a link.
 const DOCS = "https://github.com/bbeamer41/packetbeam/blob/main/";
@@ -102,7 +102,7 @@ async function refreshStatus() {
   $("hostline").textContent = data.hostname || "This machine";
   $("status-summary").textContent = data.summary || "";
   const items = [
-    ["Installed", data.installed ? "Yes" : "Dire Wolf not installed"],
+    ["Installed", data.installed ? "Yes" : "Dire Wolf isn't installed"],
     ["Version", data.version || "—"],
     ["Running", data.running ? "Running" : (data.active_state || "stopped")],
     ["Starts at boot", data.enabled || "—"],
@@ -112,6 +112,17 @@ async function refreshStatus() {
   $("send-go").disabled = !data.running || !$("send-auth").checked;
   refreshLinbpq();
   document.querySelectorAll("[data-action]").forEach((btn) => { btn.disabled = !data.installed; });
+  updateInstallNotices();
+}
+
+const INSTALL_NOTICE = "Dire Wolf isn't installed on this machine. To install it on Ubuntu or Debian, run: sudo apt install direwolf. PacketBeam will not install or start Dire Wolf automatically. You can still use the setup wizard to create and save a configuration.";
+
+function updateInstallNotices() {
+  const missing = !!(state.status && state.status.installed === false);
+  document.querySelectorAll(".dw-missing").forEach((el) => {
+    el.textContent = INSTALL_NOTICE;
+    el.classList.toggle("hidden", !missing);
+  });
 }
 
 function showIssues(issues) {
@@ -119,11 +130,16 @@ function showIssues(issues) {
 }
 
 async function loadConfig() {
+  const seq = ++state.confSeq;
   const data = await api("/api/config");
+  if (seq !== state.confSeq) return;
   if (data.error) { banner(data.error, "bad"); return; }
+  state.confExists = !!data.exists;
   $("conf-text").value = data.content || "";
   $("conf-path").textContent = data.path + (data.exists ? "" : " (not created yet)");
-  showIssues(data.issues || []);
+  // An empty file that does not exist yet has nothing useful to validate.
+  showIssues(data.exists ? (data.issues || []) : []);
+  updateStarterButton();
   $("conf-diff").classList.add("hidden");
   $("conf-save").classList.add("hidden");
   const backups = data.backups || [];
@@ -133,11 +149,43 @@ async function loadConfig() {
 async function previewConfig(content) {
   const data = await api("/api/config/preview", { method: "POST", body: JSON.stringify({ content }) });
   if (data.error) { banner(data.error, "bad"); return null; }
+  if (!content.trim() && data.exists === false) {
+    $("conf-diff").textContent = "The editor is empty and " + "the configuration file does not exist yet. Select Generate starter config, or type a configuration, then preview again.";
+    $("conf-diff").classList.remove("hidden");
+    showIssues([]);
+    $("conf-save").classList.add("hidden");
+    updateStarterButton();
+    return data;
+  }
   $("conf-diff").textContent = data.diff || "No changes.";
   $("conf-diff").classList.remove("hidden");
   showIssues(data.issues || []);
   $("conf-save").classList.toggle("hidden", !!data.errors || data.unchanged);
   return data;
+}
+
+function updateStarterButton() {
+  const button = $("conf-starter");
+  if (!button) return;
+  button.classList.toggle("hidden", state.confExists || !!$("conf-text").value.trim());
+}
+
+async function showProposal(content) {
+  // Load the saved file first, then put the proposal in the editor, so the
+  // reload cannot overwrite the proposal.
+  state.confSeq += 1;
+  showView("config");
+  await loadConfig();
+  $("conf-text").value = content;
+  updateStarterButton();
+  return previewConfig(content);
+}
+
+async function generateStarter() {
+  const data = await api("/api/config/starter", { method: "POST", body: "{}" });
+  if (data.error) { banner(data.error, "bad"); return; }
+  await showProposal(data.content || "");
+  banner("A starter configuration is in the editor. Review the diff, change anything you need, and save it. Nothing is saved yet, and Dire Wolf is not started.", "");
 }
 
 async function saveConfig(content) {
@@ -147,6 +195,7 @@ async function saveConfig(content) {
   if (data.error) { banner(data.error, "bad"); showIssues(data.issues || []); return; }
   banner(data.message, data.restart_needed ? "" : "ok");
   await loadConfig();
+  await refreshStatus();
 }
 
 async function loadHealth() {
@@ -276,43 +325,52 @@ function showView(name) {
   respState.liveTimer = setInterval(refreshLiveBar, 10000);
 }
 
-const wizardSteps = ["Password", "Callsign", "Audio", "PTT", "BBS station", "Review"];
+// The password is changed on its own screen at first sign-in, and later with
+// Change password, so the wizard has no password step.
+const wizardSteps = ["Callsign", "Audio", "PTT", "BBS station", "Review"];
+const wizIndex = { callsign: 0, audio: 1, ptt: 2, bbs: 3, review: 4 };
 function openWizard() {
   state.wizard = 0;
+  state.wizContent = "";
   renderWizard();
-  $("wizard").showModal();
+  if (!$("wizard").open) $("wizard").showModal();
+}
+function missingConfig() {
+  return !!(state.status && state.status.conf_exists === false);
 }
 function renderWizard() {
   $("wiz-steps").innerHTML = wizardSteps.map((name, i) => '<span class="' + (i === state.wizard ? "on" : "") + '">' + (i + 1) + ". " + name + "</span>").join("");
   const body = $("wiz-body");
-  if (state.wizard === 0) {
-    body.innerHTML = "<p>You are signed in. You can change the dashboard password now, or keep your current one and change it later with <b>Change password</b> at the top of the page.</p>"
-      + '<label for="wiz-current">Current password</label><input id="wiz-current" type="password" autocomplete="current-password">'
-      + '<label for="wiz-new">New password (at least 8 characters)</label><input id="wiz-new" type="password" autocomplete="new-password" minlength="8" maxlength="256">'
-      + '<label for="wiz-confirm">Confirm new password</label><input id="wiz-confirm" type="password" autocomplete="new-password" maxlength="256">'
-      + '<p class="help">Do not use the default password, your username, or your callsign.</p>';
-  } else if (state.wizard === 1) {
+  $("wiz-back").disabled = state.wizard === 0;
+  if (state.wizard === wizIndex.callsign) {
     body.innerHTML = "<p>Set the station callsign. Use your call, and an SSID if you want one, such as N0CALL-7.</p>"
-      + '<label>MYCALL</label><input id="wiz-call" placeholder="N0CALL" value="' + escapeHtml(state.wizCall) + '">'
+      + (missingConfig() ? "<p class='help'>No configuration file exists yet, so the wizard will prepare a complete starter configuration. If you leave MYCALL empty, it uses the placeholder N0CALL.</p>" : "")
+      + '<label for="wiz-call">MYCALL</label><input id="wiz-call" placeholder="N0CALL" value="' + escapeHtml(state.wizCall) + '">'
+      + '<p id="wiz-error" class="issue error hidden"></p>'
       + helpLine("MYCALL")
-      + '<label>Modem</label><select id="wiz-modem"><option value="1200">1200 baud APRS (default)</option><option value="9600">9600 baud</option><option value="300">300 baud HF</option></select>'
+      + '<label for="wiz-modem">Modem</label><select id="wiz-modem"><option value="1200">1200 baud APRS (default)</option><option value="9600">9600 baud</option><option value="300">300 baud HF</option></select>'
       + helpLine("MODEM");
-  } else if (state.wizard === 2) {
-    body.innerHTML = "<p>Choose the sound device. If a Digirig is connected, it is suggested automatically. Detection only lists devices.</p><label>ADEVICE</label><select id='wiz-audio'></select>" + helpLine("ADEVICE") + "<p id='wiz-digi' class='help'></p>";
+    $("wiz-modem").value = state.wizModem || "1200";
+  } else if (state.wizard === wizIndex.audio) {
+    body.innerHTML = "<p>Choose the sound device. If a Digirig is connected, it is suggested automatically. Detection only lists devices.</p><label for='wiz-audio'>ADEVICE</label><select id='wiz-audio'></select>" + helpLine("ADEVICE") + "<p id='wiz-digi' class='help'></p>";
     loadAudio().then(() => {
       if (!$("wiz-audio")) return;
       $("wiz-audio").innerHTML = $("adevice").innerHTML;
       $("wiz-audio").value = state.wizAudio || $("adevice").value;
       $("wiz-digi").textContent = $("digirig-note").textContent;
     });
-  } else if (state.wizard === 3) {
-    body.innerHTML = "<p>Choose how the radio is keyed. For a Digirig, RTS on the CP210x serial port is the usual choice. This wizard does not open that port.</p><label>PTT</label><select id='wiz-ptt'></select>" + helpLine("PTT");
+  } else if (state.wizard === wizIndex.ptt) {
+    const fresh = missingConfig();
+    body.innerHTML = "<p>Choose how the radio is keyed. For a Digirig, RTS on the CP210x serial port is the usual choice. This wizard does not open that port.</p>"
+      + (fresh ? "<p class='help'>The starter configuration leaves PTT out unless you choose one here, so Dire Wolf cannot key the radio. You can add PTT later.</p>" : "")
+      + "<label for='wiz-ptt'>PTT</label><select id='wiz-ptt'></select>" + helpLine("PTT");
     loadAudio().then(() => {
       if (!$("wiz-ptt")) return;
-      $("wiz-ptt").innerHTML = $("ptt").innerHTML;
-      $("wiz-ptt").value = state.wizPtt || $("ptt").value;
+      $("wiz-ptt").innerHTML = (fresh ? "<option value=''>No PTT (receive only)</option>" : "") + $("ptt").innerHTML;
+      if (fresh && !state.wizPttTouched) $("wiz-ptt").value = "";
+      else $("wiz-ptt").value = state.wizPtt || (fresh ? "" : $("ptt").value);
     });
-  } else if (state.wizard === 4) {
+  } else if (state.wizard === wizIndex.bbs) {
     renderBbsStep();
   } else {
     body.innerHTML = "<p>The wizard will put the choices into a proposed configuration and show a diff. Nothing is saved until you confirm, and Dire Wolf is not started.</p><pre id='wiz-diff'>Preparing preview…</pre>";
@@ -327,12 +385,12 @@ async function previewWizard() {
   if (state.wizAudio) lines.ADEVICE = ["ADEVICE " + state.wizAudio];
   if (state.wizPtt) lines.PTT = ["PTT " + state.wizPtt];
   const data = await api("/api/forms/preview", { method: "POST", body: JSON.stringify({ lines }) });
-  state.wizContent = data.content || "";
-  let text = data.diff || data.error || "No changes.";
+  state.wizContent = data.error ? "" : (data.content || "");
+  state.wizStarter = !!data.starter;
+  let text = data.diff || data.error || (data.unchanged ? "No changes. The saved configuration already matches these choices." : "");
   if (state.bbs && state.bbs.enabled) text += "\n\n" + await previewBbs();
-  $("wiz-diff").textContent = text;
+  if ($("wiz-diff")) $("wiz-diff").textContent = text;
 }
-
 $("login-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const data = await api("/api/login", { method: "POST", body: JSON.stringify({ password: $("password").value }) });
@@ -377,6 +435,8 @@ document.querySelectorAll("[data-action]").forEach((btn) => {
 $("conf-preview").addEventListener("click", () => previewConfig($("conf-text").value));
 $("conf-save").addEventListener("click", () => saveConfig($("conf-text").value));
 $("conf-reload").addEventListener("click", loadConfig);
+$("conf-starter").addEventListener("click", generateStarter);
+$("conf-text").addEventListener("input", updateStarterButton);
 $("conf-reveal").addEventListener("click", async () => {
   const data = await api("/api/config/reveal", { method: "POST", body: "{}" });
   if (data.error) { banner(data.error, "bad"); return; }
@@ -398,11 +458,7 @@ $("audio-apply").addEventListener("click", async () => {
   if ($("ptt").value) lines.PTT = ["PTT " + $("ptt").value];
   const data = await api("/api/forms/preview", { method: "POST", body: JSON.stringify({ lines }) });
   if (data.error) { banner(data.error, "bad"); return; }
-  showView("config");
-  $("conf-text").value = data.content || "";
-  $("conf-diff").textContent = data.diff || "";
-  $("conf-diff").classList.remove("hidden");
-  $("conf-save").classList.remove("hidden");
+  await showProposal(data.content || "");
   banner("Review the diff, then save if it looks right. Dire Wolf will not be restarted.", "");
 });
 document.body.addEventListener("click", async (event) => {
@@ -448,20 +504,23 @@ $("wizard-open").addEventListener("click", openWizard);
 $("wiz-close").addEventListener("click", () => $("wizard").close());
 $("wiz-back").addEventListener("click", () => { if (state.wizard > 0) { state.wizard -= 1; renderWizard(); } });
 $("wiz-next").addEventListener("click", async () => {
-  if (state.wizard === 0 && $("wiz-new") && $("wiz-new").value) {
-    if ($("wiz-new").value !== $("wiz-confirm").value) { banner("The new passwords do not match.", "bad"); return; }
-    const data = await api("/api/password", { method: "POST", body: JSON.stringify({ current: $("wiz-current").value, new: $("wiz-new").value, confirm: $("wiz-confirm").value }) });
-    if (data.error) { banner(data.error, "bad"); return; }
-    state.csrf = data.csrf;
-    banner("Password updated.", "ok");
-  }
-  if (state.wizard === 1) {
+  if (state.wizard === wizIndex.callsign) {
     state.wizCall = $("wiz-call").value.trim();
     state.wizModem = $("wiz-modem").value;
+    if (state.wizCall && !/^[A-Za-z0-9]{1,6}(-([0-9]|1[0-5]))?$/.test(state.wizCall)) {
+      const err = $("wiz-error");
+      err.textContent = state.wizCall + " is not a valid callsign. Use 1 to 6 letters or digits, optionally followed by -0 through -15.";
+      err.classList.remove("hidden");
+      $("wiz-call").focus();
+      return;
+    }
   }
-  if (state.wizard === 2 && $("wiz-audio")) state.wizAudio = $("wiz-audio").value;
-  if (state.wizard === 3 && $("wiz-ptt")) state.wizPtt = $("wiz-ptt").value;
-  if (state.wizard === 4) {
+  if (state.wizard === wizIndex.audio && $("wiz-audio")) state.wizAudio = $("wiz-audio").value;
+  if (state.wizard === wizIndex.ptt && $("wiz-ptt")) {
+    if ($("wiz-ptt").value !== state.wizPtt) state.wizPttTouched = true;
+    state.wizPtt = $("wiz-ptt").value;
+  }
+  if (state.wizard === wizIndex.bbs) {
     collectBbs();
     if (state.bbs && state.bbs.enabled && state.bbs.node_alias.trim().length > 6) {
       $("bbs-error").textContent = "The node alias must be at most 6 characters.";
@@ -472,10 +531,13 @@ $("wiz-next").addEventListener("click", async () => {
   if (state.wizard === wizardSteps.length - 1) {
     $("wizard").close();
     if (state.wizContent) {
+      await showProposal(state.wizContent);
+      banner(state.wizStarter
+        ? "The wizard prepared a starter configuration. Review the diff and save it. Setup stays unfinished until the configuration is saved. Dire Wolf is not started."
+        : "Review the diff and save it. Setup stays unfinished until the configuration is saved. Dire Wolf is not started.", "");
+    } else {
       showView("config");
-      $("conf-text").value = state.wizContent;
-      await previewConfig(state.wizContent);
-      banner("Review the diff and save it. Setup stays unfinished until the configuration is saved. Dire Wolf is not started.", "");
+      banner("The wizard could not prepare a configuration. Use Generate starter config, or edit the file, then preview and save it.", "bad");
     }
     return;
   }
@@ -743,9 +805,7 @@ $("ai-suggest").addEventListener("click", async () => {
 $("ai-suggest-open").addEventListener("click", async () => {
   if (aiState.suggestion == null) return;
   const content = aiState.suggestion;
-  showView("config");
-  $("conf-text").value = content;
-  await previewConfig(content);
+  await showProposal(content);
   banner("This change was suggested by the AI helper. Read the diff carefully before saving. Nothing has been saved.", "");
 });
 
