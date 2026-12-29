@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Direwolf Control</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <div id="login" class="wrap login hidden">
+    <div class="card">
+      <div class="brand"><div class="logo">DW</div><div><h1>Direwolf Control</h1><p class="sub">Sign in to manage this station</p></div></div>
+      <form id="login-form">
+        <label for="password">Password</label>
+        <input id="password" type="password" autocomplete="current-password" required>
+        <p id="login-error" class="banner bad hidden"></p>
+        <div class="row" style="margin-top:1rem"><button type="submit">Sign in</button></div>
+      </form>
+    </div>
+  </div>
+
+  <div id="app" class="wrap hidden">
+    <div class="top">
+      <div class="brand"><div class="logo">DW</div><div><h1>Direwolf Control</h1><p class="sub" id="hostline">This machine</p></div></div>
+      <div class="row">
+        <button class="secondary" id="wizard-open" type="button">Setup wizard</button>
+        <button class="secondary" id="logout" type="button">Sign out</button>
+      </div>
+    </div>
+    <nav id="nav">
+      <button data-view="status" class="active" type="button">Status</button>
+      <button data-view="health" type="button">Health check</button>
+      <button data-view="config" type="button">Configuration</button>
+      <button data-view="audio" type="button">Audio</button>
+      <button data-view="beacon" type="button">Beacon</button>
+      <button data-view="digi" type="button">Digipeater</button>
+      <button data-view="igate" type="button">iGate</button>
+      <button data-view="send" type="button">Send</button>
+      <button data-view="logs" type="button">Live logs</button>
+    </nav>
+    <div id="banner" class="banner hidden"></div>
+
+    <section id="view-status" class="view">
+      <div class="card">
+        <h2>Dire Wolf</h2>
+        <p id="status-summary" class="muted"></p>
+        <div class="grid" id="status-grid"></div>
+        <div class="row" style="margin-top:1rem">
+          <button type="button" data-action="start">Start</button>
+          <button type="button" class="secondary" data-action="stop">Stop</button>
+          <button type="button" class="secondary" data-action="restart">Restart</button>
+        </div>
+        <p class="help">Start, stop, and restart ask for confirmation because starting Dire Wolf can key the radio if a beacon, digipeater, or transmit setting is enabled.</p>
+      </div>
+    </section>
+
+    <section id="view-health" class="view hidden">
+      <div class="card"><h2>Health check</h2><p class="muted">A plain-language check of this machine. It lists devices and does not open the serial port or play audio.</p><div id="health"></div></div>
+    </section>
+
+    <section id="view-config" class="view hidden">
+      <div class="card">
+        <h2>direwolf.conf</h2>
+        <p class="muted" id="conf-path"></p>
+        <p class="help">Saving keeps a timestamped backup and does not restart Dire Wolf. <a href="https://github.com/wb2osz/direwolf/blob/master/doc/User-Guide.pdf" target="_blank" rel="noreferrer">Dire Wolf User Guide</a></p>
+        <textarea id="conf-text" spellcheck="false"></textarea>
+        <div class="row" style="margin-top:.7rem">
+          <button type="button" id="conf-preview">Preview diff</button>
+          <button type="button" class="secondary" id="conf-reveal">Reveal iGate passcode</button>
+          <button type="button" class="secondary" id="conf-reload">Reload</button>
+        </div>
+        <div id="conf-issues"></div>
+        <pre id="conf-diff" class="hidden"></pre>
+        <div class="row"><button type="button" id="conf-save" class="hidden">Save this change</button></div>
+        <h3>Backups</h3>
+        <div id="backups" class="muted">None yet.</div>
+      </div>
+    </section>
+
+    <section id="view-audio" class="view hidden">
+      <div class="card">
+        <h2>Audio and PTT</h2>
+        <p id="digirig-note" class="muted"></p>
+        <div class="grid">
+          <div><label for="adevice">Receive/transmit audio device (ADEVICE)</label><select id="adevice"></select><p class="help">ADEVICE names the sound card. The Digirig is the C-Media USB audio device, not the computer's built-in card.</p></div>
+          <div><label for="ptt">Push-to-talk (PTT)</label><select id="ptt"></select><p class="help">PTT is how the radio is keyed. Digirig normally uses RTS on its serial port. This page only lists the device name.</p></div>
+        </div>
+        <div class="row" style="margin-top:.8rem"><button type="button" id="audio-apply">Put selection in the editor</button></div>
+        <h3>Receive level</h3>
+        <div class="meter"><span id="meter"></span></div>
+        <p class="muted" id="meter-label">No audio level has been seen yet.</p>
+        <h3>Devices</h3>
+        <pre id="audio-raw"></pre>
+      </div>
+    </section>
+
+    <section id="view-beacon" class="view hidden"><div class="card"><h2>Beacon</h2><div id="beacon-body"></div></div></section>
+    <section id="view-digi" class="view hidden"><div class="card"><h2>Digipeater</h2><div id="digi-body"></div></div></section>
+    <section id="view-igate" class="view hidden"><div class="card"><h2>iGate</h2><div id="igate-body"></div></div></section>
+
+    <section id="view-send" class="view hidden">
+      <div class="card">
+        <h2>Send a message or packet</h2>
+        <p class="banner">This transmits on the air through Dire Wolf. It stays disabled while Dire Wolf is stopped.</p>
+        <label for="send-kind">What to send</label>
+        <select id="send-kind"><option value="message">APRS message</option><option value="packet">Raw packet (TNC2)</option></select>
+        <div id="send-message">
+          <label for="send-source">Your callsign</label><input id="send-source" placeholder="K5LEB-7">
+          <label for="send-to">Send to</label><input id="send-to" placeholder="CALLSIGN">
+          <label for="send-text">Message</label><input id="send-text" maxlength="67">
+        </div>
+        <div id="send-packet" class="hidden">
+          <label for="send-raw">Packet</label><input id="send-raw" placeholder="K5LEB>APDW18,WIDE1-1:hello">
+        </div>
+        <label><input id="send-auth" type="checkbox" style="width:auto"> I am authorizing an on-air transmission</label>
+        <div class="row" style="margin-top:.8rem"><button type="button" id="send-go" disabled>Send</button></div>
+        <p id="send-result" class="muted"></p>
+      </div>
+    </section>
+
+    <section id="view-logs" class="view hidden">
+      <div class="card">
+        <h2>Live decoded packets and logs</h2>
+        <p class="muted">Lines come from the Dire Wolf journal. Decoded packets are highlighted.</p>
+        <div id="log" class="log"></div>
+      </div>
+    </section>
+  </div>
+
+  <dialog id="confirm">
+    <form method="dialog">
+      <h2 id="confirm-title">Confirm</h2>
+      <p id="confirm-text"></p>
+      <div class="row"><button value="yes" id="confirm-yes">Continue</button><button value="no" class="secondary">Cancel</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="wizard">
+    <h2>Setup wizard</h2>
+    <div class="steps" id="wiz-steps"></div>
+    <div id="wiz-body"></div>
+    <div class="row" style="margin-top:1rem">
+      <button type="button" class="secondary" id="wiz-back">Back</button>
+      <button type="button" id="wiz-next">Next</button>
+      <button type="button" class="secondary" id="wiz-close">Close</button>
+    </div>
+  </dialog>
+  <script src="/static/app.js"><\/script>
+</body>
+</html>

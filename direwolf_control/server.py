@@ -1,0 +1,834 @@
+"""Direwolf Control HTTP server. Python standard library only."""
+
+from __future__ import annotations
+
+import getpass
+import hmac
+import ipaddress
+import json
+import os
+import re
+import secrets
+import socket
+import sys
+import threading
+import time
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from . import ax25, conf, system
+from .auth import RateLimit, Sessions, hash_password, load_env, verify_password, write_env
+
+STATIC = Path(__file__).resolve().parent / "static"
+ENV_PATH = os.environ.get("DIREWOLF_CONTROL_ENV", "/etc/direwolf-control/control.env")
+STATE_DIR = Path(os.environ.get("DIREWOLF_CONTROL_STATE", "/var/lib/direwolf-control"))
+MAX_BODY = 300 * 1024
+
+ALLOWED_NETS = [
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("::1/128"),
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("100.64.0.0/10"),
+]
+
+LEVEL_RE = re.compile(r"audio level\s*=\s*(\d+)(?:\((\d+)/(\d+)\))?", re.I)
+PACKET_RE = re.compile(r"\[[^\]]+\]\s+\S+>")
+
+sessions = Sessions()
+limiter = RateLimit()
+settings: dict[str, str] = {}
+
+
+def client_allowed(addr: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(addr)
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+        ip = ip.ipv4_mapped
+    return any(ip in net for net in ALLOWED_NETS)
+
+
+def reload_settings() -> None:
+    global settings
+    settings = load_env(ENV_PATH)
+    # systemd EnvironmentFile already injects values; file wins if readable.
+    for key in ("DIREWOLF_CONF", "BIND", "PORT", "PASSWORD_HASH"):
+        if key not in settings and key in os.environ:
+            settings[key] = os.environ[key]
+
+
+def conf_path() -> str:
+    return settings.get("DIREWOLF_CONF", "/etc/direwolf.conf")
+
+
+def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
+    return status, json.dumps(payload).encode("utf-8"), "application/json; charset=utf-8"
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "DirewolfControl/0.1"
+    sys_version = ""
+
+    def log_message(self, fmt: str, *args) -> None:
+        sys.stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+
+    def _peer(self) -> str:
+        return self.client_address[0]
+
+    def _deny_if_remote(self) -> bool:
+        if client_allowed(self._peer()):
+            return False
+        self._send(403, b"Forbidden\n", "text/plain; charset=utf-8")
+        return True
+
+    def _send(self, status: int, body: bytes, content_type: str, headers: dict | None = None) -> None:
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'",
+        )
+        if headers:
+            for key, value in headers.items():
+                self.send_header(key, value)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json(self, payload: dict, status: int = 200, headers: dict | None = None) -> None:
+        status, body, ctype = json_bytes(payload, status)
+        self._send(status, body, ctype, headers)
+
+    def _cookie_token(self) -> str | None:
+        raw = self.headers.get("Cookie", "")
+        cookie = SimpleCookie()
+        try:
+            cookie.load(raw)
+        except Exception:
+            return None
+        morsel = cookie.get("dwctl_session")
+        return morsel.value if morsel else None
+
+    def _session(self) -> dict | None:
+        return sessions.get(self._cookie_token())
+
+    def _require_auth(self) -> dict | None:
+        session = self._session()
+        if not session:
+            self._json({"error": "Please sign in.", "login_required": True}, 401)
+            return None
+        return session
+
+    def _require_csrf(self, session: dict) -> bool:
+        sent = self.headers.get("X-CSRF-Token", "")
+        if not sent or not hmac.compare_digest(sent, session["csrf"]):
+            self._json({"error": "The request was missing a valid security token. Reload the page and try again."}, 403)
+            return False
+        return True
+
+    def _read_json(self) -> dict | None:
+        length = int(self.headers.get("Content-Length", "0") or "0")
+        if length < 0 or length > MAX_BODY:
+            self._json({"error": "The request is too large."}, 413)
+            return None
+        raw = self.rfile.read(length) if length else b"{}"
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            self._json({"error": "The request was not valid JSON."}, 400)
+            return None
+        if not isinstance(data, dict):
+            self._json({"error": "The request was not a JSON object."}, 400)
+            return None
+        return data
+
+    def do_HEAD(self) -> None:
+        self.do_GET()
+
+    def do_GET(self) -> None:
+        if self._deny_if_remote():
+            return
+        parsed = urlparse(self.path)
+        path = parsed.path
+        if path == "/":
+            self._static("index.html", "text/html; charset=utf-8")
+            return
+        if path.startswith("/static/"):
+            name = path[len("/static/"):]
+            types = {
+                "app.js": "text/javascript; charset=utf-8",
+                "app.css": "text/css; charset=utf-8",
+                "index.html": "text/html; charset=utf-8",
+            }
+            if name not in types:
+                self._send(404, b"Not found\n", "text/plain; charset=utf-8")
+                return
+            self._static(name, types[name])
+            return
+        if path == "/api/session":
+            session = self._session()
+            if not session:
+                self._json({"authenticated": False})
+                return
+            self._json({"authenticated": True, "csrf": session["csrf"], "setup_complete": setup_complete()})
+            return
+        if not path.startswith("/api/"):
+            self._send(404, b"Not found\n", "text/plain; charset=utf-8")
+            return
+        session = self._require_auth()
+        if not session:
+            return
+        if path == "/api/status":
+            self._json(status_payload())
+            return
+        if path == "/api/config":
+            self._json(config_payload(reveal=False))
+            return
+        if path == "/api/audio":
+            self._json(audio_payload())
+            return
+        if path == "/api/health":
+            self._json(health_payload())
+            return
+        if path == "/api/forms":
+            self._json(forms_payload())
+            return
+        if path == "/api/help":
+            self._json({"help": HELP, "guide": GUIDE})
+            return
+        if path == "/api/backups":
+            self._json({"backups": system.list_backups()})
+            return
+        if path == "/api/events":
+            self._events()
+            return
+        self._json({"error": "Not found."}, 404)
+
+    def do_POST(self) -> None:
+        if self._deny_if_remote():
+            return
+        parsed = urlparse(self.path)
+        path = parsed.path
+        if path == "/api/login":
+            self._login()
+            return
+        session = self._require_auth()
+        if not session:
+            return
+        if not self._require_csrf(session):
+            return
+        data = self._read_json()
+        if data is None:
+            return
+        if path == "/api/logout":
+            sessions.drop(self._cookie_token())
+            self._json({"ok": True}, headers={"Set-Cookie": "dwctl_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"})
+            return
+        if path == "/api/service":
+            self._service(data)
+            return
+        if path == "/api/config/preview":
+            self._preview(data)
+            return
+        if path == "/api/config/save":
+            self._save(data)
+            return
+        if path == "/api/config/reveal":
+            self._json(config_payload(reveal=True))
+            return
+        if path == "/api/forms/preview":
+            self._forms_preview(data)
+            return
+        if path == "/api/send":
+            self._send_packet(data)
+            return
+        if path == "/api/password":
+            self._change_password(data)
+            return
+        if path == "/api/wizard/complete":
+            mark_setup_complete()
+            self._json({"ok": True})
+            return
+        if path == "/api/backup/preview":
+            name = str(data.get("name", ""))
+            ok, text = system.read_backup(name)
+            if not ok:
+                self._json({"error": text}, 400)
+                return
+            exists, current, err = system.read_conf()
+            if err:
+                self._json({"error": err}, 500)
+                return
+            self._json({
+                "content": conf.mask_iglogin(text),
+                "masked": True,
+                "diff": conf.unified_diff(conf.mask_iglogin(current), conf.mask_iglogin(text), conf_path()),
+                "issues": [i.as_dict() for i in conf.validate(text)],
+            })
+            return
+        self._json({"error": "Not found."}, 404)
+
+    def _static(self, name: str, content_type: str) -> None:
+        target = (STATIC / name).resolve()
+        if STATIC.resolve() not in target.parents and target != STATIC.resolve():
+            self._send(404, b"Not found\n", "text/plain; charset=utf-8")
+            return
+        if not target.is_file():
+            self._send(404, b"Not found\n", "text/plain; charset=utf-8")
+            return
+        self._send(200, target.read_bytes(), content_type)
+
+    def _login(self) -> None:
+        ip = self._peer()
+        if limiter.blocked(ip):
+            self._json({"error": "Too many failed sign-in attempts. Wait five minutes and try again."}, 429)
+            return
+        data = self._read_json()
+        if data is None:
+            return
+        password = str(data.get("password", ""))
+        stored = settings.get("PASSWORD_HASH", "")
+        if not stored or not verify_password(password, stored):
+            limiter.fail(ip)
+            time.sleep(0.4)
+            self._json({"error": "That password is not correct."}, 401)
+            return
+        limiter.clear(ip)
+        token, csrf = sessions.create()
+        cookie = f"dwctl_session={token}; HttpOnly; SameSite=Strict; Path=/"
+        self._json({"ok": True, "csrf": csrf, "setup_complete": setup_complete()}, headers={"Set-Cookie": cookie})
+
+    def _service(self, data: dict) -> None:
+        action = str(data.get("action", ""))
+        if action not in {"start", "stop", "restart"}:
+            self._json({"error": "Choose start, stop, or restart."}, 400)
+            return
+        if data.get("confirm") is not True:
+            self._json({"error": "Confirm the action first. Starting or restarting Dire Wolf can key the radio."}, 400)
+            return
+        state = system.unit_state()
+        if not state["installed"]:
+            self._json({"error": "Dire Wolf is not installed on this machine."}, 409)
+            return
+        ok, message = system.service_action(action)
+        payload = status_payload()
+        payload["ok"] = ok
+        payload["message"] = message if ok else friendly_service_error(message)
+        self._json(payload, 200 if ok else 500)
+
+    def _proposed_content(self, data: dict, current: str) -> tuple[str | None, str | None]:
+        if "content" in data:
+            content = data.get("content")
+            if not isinstance(content, str):
+                return None, "Configuration content must be text."
+            if "********" in conf.mask_iglogin(content) and re.search(r"(?im)^\s*IGLOGIN\s+\S+\s+\*{8}\s*$", content):
+                # Masked passcode was left in place. Restore the saved passcode.
+                content = restore_masked_passcode(content, current)
+            return content, None
+        return None, "No configuration content was provided."
+
+    def _preview(self, data: dict) -> None:
+        exists, current, err = system.read_conf()
+        if err:
+            self._json({"error": friendly_conf_error(err)}, 500)
+            return
+        content, problem = self._proposed_content(data, current)
+        if problem:
+            self._json({"error": problem}, 400)
+            return
+        assert content is not None
+        issues = conf.validate(content)
+        self._json({
+            "exists": exists,
+            "diff": conf.unified_diff(conf.mask_iglogin(current), conf.mask_iglogin(content), conf_path()),
+            "issues": [i.as_dict() for i in issues],
+            "errors": sum(1 for i in issues if i.level == "error"),
+            "unchanged": current == content,
+        })
+
+    def _save(self, data: dict) -> None:
+        if data.get("confirm") is not True:
+            self._json({"error": "Review the diff and confirm the save."}, 400)
+            return
+        exists, current, err = system.read_conf()
+        if err:
+            self._json({"error": friendly_conf_error(err)}, 500)
+            return
+        content, problem = self._proposed_content(data, current)
+        if problem:
+            self._json({"error": problem}, 400)
+            return
+        assert content is not None
+        issues = conf.validate(content)
+        if any(i.level == "error" for i in issues):
+            self._json({
+                "error": "The configuration has errors, so it was not saved.",
+                "issues": [i.as_dict() for i in issues],
+            }, 400)
+            return
+        ok, message = system.write_conf(content)
+        if not ok:
+            self._json({"error": friendly_conf_error(message)}, 500)
+            return
+        state = system.unit_state()
+        self._json({
+            "ok": True,
+            "backup": message,
+            "restart_needed": bool(state["running"]),
+            "message": (
+                "Saved. Dire Wolf is running, so restart it when you are ready for the change to take effect. Saving did not restart it."
+                if state["running"] else
+                "Saved. Dire Wolf is not running, so the change will be used the next time it starts."
+            ),
+            "issues": [i.as_dict() for i in issues],
+        })
+
+    def _forms_preview(self, data: dict) -> None:
+        exists, current, err = system.read_conf()
+        if err:
+            self._json({"error": friendly_conf_error(err)}, 500)
+            return
+        lines = data.get("lines")
+        if not isinstance(lines, dict):
+            self._json({"error": "No form lines were provided."}, 400)
+            return
+        replacements: dict[str, list[str] | None] = {}
+        for key, value in lines.items():
+            directive = str(key).upper()
+            if directive not in conf.KNOWN_DIRECTIVES:
+                self._json({"error": f"{directive} is not a directive this form can change."}, 400)
+                return
+            if value is None:
+                replacements[directive] = None
+            elif isinstance(value, list) and all(isinstance(v, str) for v in value):
+                replacements[directive] = value
+            elif isinstance(value, str):
+                replacements[directive] = [value] if value.strip() else None
+            else:
+                self._json({"error": f"Invalid value for {directive}."}, 400)
+                return
+        proposed = conf.replace_directives(current, replacements)
+        if "IGLOGIN" in replacements and replacements["IGLOGIN"]:
+            proposed = restore_masked_passcode(proposed, current)
+        issues = conf.validate(proposed)
+        self._json({
+            "content": conf.mask_iglogin(proposed),
+            "diff": conf.unified_diff(conf.mask_iglogin(current), conf.mask_iglogin(proposed), conf_path()),
+            "issues": [i.as_dict() for i in issues],
+            "errors": sum(1 for i in issues if i.level == "error"),
+            "unchanged": current == proposed,
+        })
+
+    def _send_packet(self, data: dict) -> None:
+        if data.get("authorize_transmission") is not True:
+            self._json({"error": "Sending was not authorized. Check the box that says you are authorizing an on-air transmission."}, 400)
+            return
+        state = system.unit_state()
+        if not state["running"]:
+            self._json({"error": "Dire Wolf is not running, so nothing was sent."}, 409)
+            return
+        exists, current, err = system.read_conf()
+        if err:
+            self._json({"error": friendly_conf_error(err)}, 500)
+            return
+        port = conf.kiss_port(current)
+        if port == 0:
+            self._json({"error": "KISS TCP is disabled in direwolf.conf (KISSPORT 0)."}, 409)
+            return
+        kind = str(data.get("kind", "packet"))
+        try:
+            if kind == "message":
+                source = str(data.get("source", "")).strip()
+                dest = str(data.get("dest", "APDW18")).strip() or "APDW18"
+                path = [p.strip() for p in str(data.get("path", "WIDE1-1")).split(",") if p.strip()]
+                addressee = str(data.get("addressee", ""))
+                text = str(data.get("text", ""))
+                msgid = str(data.get("msgid", "")).strip() or None
+                info = ax25.aprs_message_info(addressee, text, msgid)
+                frame = ax25.ui_frame(source, dest, path, info)
+            else:
+                source, dest, path, info = ax25.parse_tnc2(str(data.get("packet", "")))
+                frame = ax25.ui_frame(source, dest, path, info)
+            payload = ax25.kiss_wrap(frame, int(data.get("channel", 0) or 0))
+        except (ax25.PacketError, ValueError) as exc:
+            self._json({"error": str(exc)}, 400)
+            return
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+                sock.sendall(payload)
+        except OSError:
+            self._json({"error": f"Could not connect to Dire Wolf's KISS port {port} on this machine. Nothing was sent."}, 502)
+            return
+        self._json({"ok": True, "message": f"The frame was handed to Dire Wolf on KISS port {port}."})
+
+    def _change_password(self, data: dict) -> None:
+        current = str(data.get("current", ""))
+        new = str(data.get("new", ""))
+        if len(new) < 12:
+            self._json({"error": "Choose a new password of at least 12 characters."}, 400)
+            return
+        if not verify_password(current, settings.get("PASSWORD_HASH", "")):
+            self._json({"error": "The current password is not correct."}, 403)
+            return
+        hashed = hash_password(new)
+        proc = system.run(["sudo", "-n", system.HELPER, "update-hash"], input_text=hashed + "\n")
+        if proc.returncode != 0:
+            self._json({"error": "The password could not be saved. Ask an administrator to run direwolf-control set-password."}, 500)
+            return
+        reload_settings()
+        self._json({"ok": True, "message": "Password updated."})
+
+    def _events(self) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Accel-Buffering", "no")
+        self.end_headers()
+        stop = threading.Event()
+        try:
+            self._stream_logs(stop)
+        except (BrokenPipeError, ConnectionResetError):
+            stop.set()
+
+    def _stream_logs(self, stop: threading.Event) -> None:
+        import subprocess
+        proc = subprocess.Popen(
+            ["journalctl", "-u", "direwolf", "-f", "-n", "80", "-o", "short-iso", "--no-pager"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+        )
+        try:
+            assert proc.stdout is not None
+            self.wfile.write(b"event: hello\ndata: {\"ok\":true}\n\n")
+            self.wfile.flush()
+            last_beat = time.time()
+            while not stop.is_set():
+                line = proc.stdout.readline()
+                if line == "":
+                    if proc.poll() is not None:
+                        break
+                    continue
+                payload = classify_log(line.rstrip("\n"))
+                blob = json.dumps(payload)
+                self.wfile.write(f"data: {blob}\n\n".encode("utf-8"))
+                self.wfile.flush()
+                if time.time() - last_beat > 15:
+                    self.wfile.write(b": keepalive\n\n")
+                    self.wfile.flush()
+                    last_beat = time.time()
+        finally:
+            proc.terminate()
+            try:
+                proc.wait(timeout=2)
+            except Exception:
+                proc.kill()
+
+
+def restore_masked_passcode(proposed: str, current: str) -> str:
+    current_login = None
+    for item in conf.parse_lines(current):
+        if item.directive == "IGLOGIN" and len(item.args) >= 2:
+            current_login = item.args[1]
+            break
+    if current_login is None:
+        return proposed
+    out = []
+    for raw in proposed.splitlines(keepends=True):
+        if re.match(r"^\s*IGLOGIN\s+\S+\s+\*{8}\s*(?:#.*)?$", raw.rstrip("\r\n"), re.I):
+            raw = re.sub(r"(^\s*IGLOGIN\s+\S+\s+)\*{8}", r"\g<1>" + current_login, raw, count=1, flags=re.I)
+        out.append(raw)
+    return "".join(out)
+
+
+def setup_complete() -> bool:
+    return (STATE_DIR / "setup-complete").exists()
+
+
+def mark_setup_complete() -> None:
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    (STATE_DIR / "setup-complete").write_text("done\n", encoding="utf-8")
+
+
+def status_payload() -> dict:
+    state = system.unit_state()
+    exists, text, err = system.read_conf()
+    state["conf_path"] = conf_path()
+    state["conf_exists"] = exists
+    state["conf_error"] = err
+    if not state["installed"]:
+        state["summary"] = "Dire Wolf is not installed on this machine."
+    elif not state["running"]:
+        state["summary"] = "Dire Wolf is installed but not running."
+    else:
+        state["summary"] = "Dire Wolf is running."
+    state["hostname"] = socket.gethostname()
+    return state
+
+
+def config_payload(reveal: bool) -> dict:
+    exists, text, err = system.read_conf()
+    if err:
+        return {"error": friendly_conf_error(err), "path": conf_path()}
+    shown = text if reveal else conf.mask_iglogin(text)
+    return {
+        "path": conf_path(),
+        "exists": exists,
+        "content": shown,
+        "masked": not reveal,
+        "issues": [i.as_dict() for i in conf.validate(text)],
+        "backups": system.list_backups(),
+    }
+
+
+def audio_payload() -> dict:
+    audio = system.alsa_devices()
+    usb = system.usb_devices()
+    serial = system.serial_candidates()
+    exists, text, err = system.read_conf()
+    directives = conf.active_directives(text) if not err else {}
+    return {
+        "audio": audio,
+        "usb": usb,
+        "serial": serial,
+        "digirig": system.detect_digirig(audio, usb, serial),
+        "adevice": [d["raw"].strip() for d in directives.get("ADEVICE", [])],
+        "ptt": [d["raw"].strip() for d in directives.get("PTT", [])],
+        "holders": system.audio_holders(),
+    }
+
+
+def forms_payload() -> dict:
+    exists, text, err = system.read_conf()
+    if err:
+        return {"error": friendly_conf_error(err)}
+    directives = conf.active_directives(text)
+    def lines(names):
+        out = []
+        for name in names:
+            for item in directives.get(name, []):
+                raw = item["raw"]
+                if name == "IGLOGIN":
+                    raw = conf.mask_iglogin(raw + "\n").rstrip("\n")
+                out.append({"directive": name, "line": item["line"], "raw": raw.strip(), "args": item["args"] if name != "IGLOGIN" else item["args"][:1] + (["********"] if len(item["args"]) > 1 else [])})
+        return out
+    mycall = ""
+    if directives.get("MYCALL"):
+        args = directives["MYCALL"][0]["args"]
+        mycall = args[0] if args else ""
+    return {
+        "mycall": mycall,
+        "beacon": lines(sorted(conf.BEACON_DIRECTIVES)),
+        "digipeater": lines(sorted(conf.DIGI_DIRECTIVES)),
+        "igate": lines(sorted(conf.IGATE_DIRECTIVES)),
+        "templates": TEMPLATES,
+    }
+
+
+def health_payload() -> dict:
+    state = system.unit_state()
+    exists, text, err = system.read_conf()
+    audio = system.alsa_devices()
+    usb = system.usb_devices()
+    serial = system.serial_candidates()
+    digirig = system.detect_digirig(audio, usb, serial)
+    issues = conf.validate(text) if exists and not err else []
+    ports = system.listening_ports()
+    kiss = conf.kiss_port(text) if exists else 8001
+    checks = []
+
+    def add(name, ok, detail, fix=""):
+        checks.append({"name": name, "ok": ok, "detail": detail, "fix": fix})
+
+    add(
+        "Dire Wolf installed",
+        state["installed"],
+        f"Version {state['version']}." if state["installed"] and state["version"] else ("Installed." if state["installed"] else "The direwolf program was not found."),
+        "" if state["installed"] else "Install Ubuntu's direwolf package, and leave the service stopped until the radio setup is ready.",
+    )
+    add(
+        "Dire Wolf service",
+        state["unit_present"],
+        f"Unit is {state['active_state']}, {state['enabled'] or 'unknown enable state'}." if state["unit_present"] else "No direwolf systemd unit was found.",
+        "The dashboard controls the direwolf service. It does not start it by itself.",
+    )
+    add(
+        "Configuration file",
+        exists and not err,
+        conf_path() + (" is present." if exists else " is missing."),
+        "" if exists else "Create /etc/direwolf.conf from the package sample before starting Dire Wolf.",
+    )
+    errors = [i for i in issues if i.level == "error"]
+    add(
+        "Configuration checks",
+        exists and not errors,
+        "No errors." if exists and not errors else (f"{len(errors)} error(s)." if exists else "Nothing to check yet."),
+        "Open the configuration editor and review the highlighted lines." if errors else "",
+    )
+    add(
+        "Digirig",
+        digirig["present"],
+        digirig["note"],
+        "" if digirig["present"] else "Plug the Digirig into this computer. Detection only lists devices; it does not open the serial port.",
+    )
+    groups = system.user_groups("direwolf")
+    in_audio = "audio" in groups
+    in_dialout = "dialout" in groups
+    # The packaged unit adds audio and dialout as supplementary groups even if the account lacks them.
+    add(
+        "Dire Wolf device access",
+        state["installed"],
+        "direwolf account groups: " + (", ".join(groups) if groups else "account not found") + ". The packaged service also adds audio and dialout while it runs.",
+        "" if in_dialout or not state["installed"] else "If Dire Wolf cannot open the serial PTT device, add the direwolf user to dialout.",
+    )
+    busy = []
+    for item in ports:
+        if item["port"] in {kiss, 8000} and item["port"] != 0:
+            busy.append(item)
+    add(
+        "KISS and AGW ports",
+        True,
+        "Listening TCP ports include: " + (", ".join(sorted({str(p['port']) for p in ports})) or "none") + f". Dire Wolf's KISS port is {kiss or 'disabled'}.",
+        "If another program already uses 8000 or 8001, change AGWPORT or KISSPORT before starting Dire Wolf.",
+    )
+    holders = system.audio_holders().strip()
+    add(
+        "Audio device users",
+        True,
+        holders or "No process currently has a sound device or the Digirig serial port open.",
+        "If Graywolf or another program is using the Digirig, only one program should own the radio at a time. Do not stop Graywolf from here unless you mean to.",
+    )
+    return {"checks": checks, "digirig": digirig, "state": state}
+
+
+def classify_log(line: str) -> dict:
+    level = None
+    match = LEVEL_RE.search(line)
+    if match:
+        level = {
+            "rec": int(match.group(1)),
+            "mark": int(match.group(2)) if match.group(2) else None,
+            "space": int(match.group(3)) if match.group(3) else None,
+        }
+    kind = "packet" if PACKET_RE.search(line) or ">" in line and "[" in line else "log"
+    return {"line": line, "kind": kind, "level": level}
+
+
+def friendly_service_error(message: str) -> str:
+    low = message.lower()
+    if "not found" in low or "could not be found" in low:
+        return "The Dire Wolf service was not found on this machine."
+    if "password" in low or "sudo" in low:
+        return "The dashboard is not allowed to control the Dire Wolf service. Check the sudoers rule for direwolfctl."
+    if "assert" in low:
+        return "Dire Wolf did not start. Its service requires /etc/direwolf.conf to exist."
+    return "Dire Wolf could not be controlled: " + message
+
+
+def friendly_conf_error(message: str) -> str:
+    if "sudo" in message.lower():
+        return "The dashboard could not use its configuration helper. Check the sudoers rule for direwolfctl."
+    return message or "The configuration could not be read."
+
+
+GUIDE = "https://github.com/wb2osz/direwolf/blob/master/doc/User-Guide.pdf"
+
+HELP = {
+    "MYCALL": "Your station callsign, optionally with an SSID such as -7. Leave the placeholder N0CALL until you set your own.",
+    "ADEVICE": "The sound device Dire Wolf uses. For a Digirig, prefer the stable name plughw:CARD=Device,DEV=0 rather than a card number that can change.",
+    "ACHANNELS": "How many audio channels the sound device provides. A Digirig is mono, so 1 is the usual choice.",
+    "CHANNEL": "Selects which radio channel the following settings apply to. Channel 0 is the first channel.",
+    "MODEM": "The modem speed. 1200 baud is the normal choice for VHF/UHF APRS.",
+    "PTT": "How Dire Wolf keys the radio. A Digirig normally uses RTS on its CP210x serial port, for example PTT /dev/serial/by-id/... RTS.",
+    "TXDELAY": "How long, in 10 ms units, Dire Wolf waits after keying the radio before sending data. 30 is a common starting point.",
+    "TXTAIL": "How long, in 10 ms units, Dire Wolf keeps the radio keyed after the data ends.",
+    "KISSPORT": "TCP port for KISS clients. The default is 8001. The dashboard uses this port to send a packet you authorize.",
+    "AGWPORT": "TCP port for AGWPE clients. The default is 8000.",
+    "PBEACON": "A position beacon. It transmits your location on a schedule. Leave it commented out until you intend to beacon.",
+    "OBEACON": "An object beacon, used to announce an object or item.",
+    "TBEACON": "A tracker beacon, usually driven by a GPS.",
+    "CBEACON": "A custom beacon with your own text.",
+    "IBEACON": "An IGate beacon sent to APRS-IS.",
+    "DIGIPEAT": "A digipeater rule: from channel, to channel, alias, and pattern. Enabling it can cause this station to retransmit packets.",
+    "FILTER": "Limits which packets are passed, for example from a digipeater or IGate.",
+    "IGSERVER": "The APRS-IS server name, often noam.aprs2.net.",
+    "IGLOGIN": "Your APRS-IS login: callsign and passcode. The passcode is tied to the callsign. It is hidden in this page unless you reveal it.",
+    "IGTXVIA": "Allows the IGate to transmit internet messages onto the radio. Leave this unset unless you intend to transmit.",
+    "IGFILTER": "Filters packets between the radio and APRS-IS.",
+    "IGTXLIMIT": "Limits how often the IGate may transmit to the radio.",
+    "LOGDIR": "Directory where Dire Wolf writes daily log files.",
+    "GPSD": "Use gpsd for position information.",
+}
+
+TEMPLATES = {
+    "beacon": {
+        "title": "Position beacon, every 10 minutes",
+        "explain": "This is only a template. It is not saved until you review the diff. A beacon transmits on the air.",
+        "lines": {"PBEACON": ["# PBEACON delay=1 every=10 lat=33^12.00N long=97^06.00W symbol=\"/-\""]},
+    },
+    "digipeater": {
+        "title": "Digipeat WIDE1-1",
+        "explain": "A digipeater retransmits packets it hears. Review this before saving, and do not enable it unless you intend to.",
+        "lines": {"DIGIPEAT": ["# DIGIPEAT 0 0 ^WIDE1-1$ ^WIDE1-1$"]},
+    },
+    "igate": {
+        "title": "Receive-only IGate",
+        "explain": "This logs in to APRS-IS and sends heard packets to the internet. It does not transmit to the radio unless IGTXVIA is set. Replace the passcode yourself. The passcode is not stored in this project.",
+        "lines": {
+            "IGSERVER": ["IGSERVER noam.aprs2.net"],
+            "IGLOGIN": ["IGLOGIN N0CALL 00000"],
+        },
+    },
+}
+
+
+def serve() -> None:
+    reload_settings()
+    bind = settings.get("BIND", "0.0.0.0")
+    port = int(settings.get("PORT", "8765"))
+    httpd = ThreadingHTTPServer((bind, port), Handler)
+    print(f"Direwolf Control listening on {bind}:{port}", flush=True)
+    httpd.serve_forever()
+
+
+def set_password() -> int:
+    if os.geteuid() != 0:
+        print("Run set-password as root, for example: sudo direwolf-control set-password", file=sys.stderr)
+        return 1
+    path = ENV_PATH
+    values = load_env(path)
+    first = getpass.getpass("New dashboard password: ")
+    second = getpass.getpass("Repeat password: ")
+    if first != second:
+        print("The passwords did not match.", file=sys.stderr)
+        return 1
+    if len(first) < 12:
+        print("Use at least 12 characters.", file=sys.stderr)
+        return 1
+    values["PASSWORD_HASH"] = hash_password(first)
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    write_env(path, values)
+    print("Password updated.")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "set-password":
+        return set_password()
+    if argv and argv[0] in {"-h", "--help", "help"}:
+        print("Usage: direwolf-control [serve|set-password]")
+        return 0
+    serve()
+    return 0

@@ -1,0 +1,148 @@
+#!/usr/bin/python3
+"""Root helper for Direwolf Control. Fixed operations only."""
+import os
+import sys
+import time
+from pathlib import Path
+
+CONF = Path(os.environ.get("DIREWOLF_CONF", "/etc/direwolf.conf"))
+# The path is fixed by the root-owned environment file, not by the caller.
+ENV = Path("/etc/direwolf-control/control.env")
+BACKUPS = Path("/var/lib/direwolf-control/backups")
+MAX_BYTES = 256 * 1024
+
+
+def load_conf_path() -> Path:
+    if ENV.exists():
+        for line in ENV.read_text(encoding="utf-8").splitlines():
+            if line.startswith("DIREWOLF_CONF="):
+                value = line.split("=", 1)[1].strip()
+                if value.startswith("/") and ".." not in value:
+                    return Path(value)
+    return Path("/etc/direwolf.conf")
+
+
+def read_conf() -> int:
+    path = load_conf_path()
+    if not path.exists():
+        sys.stdout.write("MISSING\n")
+        return 0
+    data = path.read_text(encoding="utf-8", errors="replace")
+    sys.stdout.write("OK\n")
+    sys.stdout.write(data)
+    return 0
+
+
+def write_conf() -> int:
+    data = sys.stdin.buffer.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        print("Configuration is larger than 256 KB.", file=sys.stderr)
+        return 2
+    if b"\x00" in data:
+        print("Configuration contains a NUL byte.", file=sys.stderr)
+        return 2
+    path = load_conf_path()
+    BACKUPS.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    backup = BACKUPS / f"direwolf.conf.{stamp}"
+    if path.exists():
+        backup.write_bytes(path.read_bytes())
+        os.chmod(backup, 0o600)
+    else:
+        backup.write_text("# No previous configuration existed.\n", encoding="utf-8")
+        os.chmod(backup, 0o600)
+    tmp = path.with_name(path.name + ".dwctl.tmp")
+    tmp.write_bytes(data)
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+    print(backup.name)
+    return 0
+
+
+def list_backups() -> int:
+    if not BACKUPS.exists():
+        return 0
+    names = sorted((p.name for p in BACKUPS.glob("direwolf.conf.*")), reverse=True)
+    for name in names:
+        print(name)
+    return 0
+
+
+def read_backup(name: str) -> int:
+    if "/" in name or not name.startswith("direwolf.conf."):
+        print("Invalid backup name.", file=sys.stderr)
+        return 2
+    path = BACKUPS / name
+    if not path.is_file():
+        print("Backup not found.", file=sys.stderr)
+        return 1
+    sys.stdout.write(path.read_text(encoding="utf-8", errors="replace"))
+    return 0
+
+
+def holders() -> int:
+    """List processes holding sound devices or USB serial devices. Does not open them."""
+    import subprocess
+    proc = subprocess.run(["lsof", "-n"], text=True, capture_output=True, check=False)
+    lines = []
+    for line in proc.stdout.splitlines():
+        if "/dev/snd/" in line or "/dev/ttyUSB" in line or "/dev/ttyACM" in line or "/dev/hidraw" in line:
+            lines.append(line)
+    if not lines:
+        print("No process currently has a sound device, USB serial port, or hidraw device open.")
+    else:
+        print("\n".join(lines))
+    return 0
+
+
+def update_hash() -> int:
+    value = sys.stdin.read().strip()
+    if not value.startswith("pbkdf2_sha256$") or "\n" in value or len(value) > 300:
+        print("Invalid password hash.", file=sys.stderr)
+        return 2
+    lines = []
+    found = False
+    if ENV.exists():
+        for line in ENV.read_text(encoding="utf-8").splitlines():
+            if line.startswith("PASSWORD_HASH="):
+                lines.append("PASSWORD_HASH=" + value)
+                found = True
+            else:
+                lines.append(line)
+    if not found:
+        lines.append("PASSWORD_HASH=" + value)
+    tmp = ENV.with_suffix(".tmp")
+    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, ENV)
+    os.chmod(ENV, 0o600)
+    print("updated")
+    return 0
+
+
+def main() -> int:
+    if os.geteuid() != 0:
+        print("This helper must run as root.", file=sys.stderr)
+        return 1
+    if len(sys.argv) < 2:
+        print("Missing command.", file=sys.stderr)
+        return 2
+    cmd = sys.argv[1]
+    if cmd == "read-conf":
+        return read_conf()
+    if cmd == "write-conf":
+        return write_conf()
+    if cmd == "list-backups":
+        return list_backups()
+    if cmd == "read-backup" and len(sys.argv) == 3:
+        return read_backup(sys.argv[2])
+    if cmd == "holders":
+        return holders()
+    if cmd == "update-hash":
+        return update_hash()
+    print("Unknown command.", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

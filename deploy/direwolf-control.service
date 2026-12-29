@@ -1,0 +1,31 @@
+[Unit]
+Description=Direwolf Control web dashboard
+After=network.target
+
+[Service]
+Type=simple
+User=direwolfctl
+Group=direwolfctl
+SupplementaryGroups=systemd-journal audio
+EnvironmentFile=/etc/direwolf-control/control.env
+Environment=PYTHONPATH=/opt/direwolf-control
+WorkingDirectory=/opt/direwolf-control
+ExecStart=/usr/bin/python3 -m direwolf_control serve
+Restart=on-failure
+RestartSec=2
+
+# sudo is required for the narrow helper and systemctl rules, so NoNewPrivileges stays off.
+NoNewPrivileges=no
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=no
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

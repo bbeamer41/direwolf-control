@@ -1,0 +1,408 @@
+const state = { csrf: "", status: null, events: null, wizard: 0, forms: null, help: {}, wizCall: "", wizModem: "1200", wizAudio: "", wizPtt: "", wizContent: "" };
+const GUIDE = "https://github.com/wb2osz/direwolf/blob/master/doc/User-Guide.pdf";
+const $ = (id) => document.getElementById(id);
+
+async function api(path, options = {}) {
+  const headers = Object.assign({ Accept: "application/json" }, options.headers || {});
+  if (options.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
+  if (options.method && options.method !== "GET" && state.csrf) headers["X-CSRF-Token"] = state.csrf;
+  const res = await fetch(path, Object.assign({}, options, { headers, credentials: "same-origin" }));
+  const text = await res.text();
+  let data = {};
+  try { data = text ? JSON.parse(text) : {}; } catch { data = { error: text || "Unexpected response." }; }
+  if (res.status === 401 && path !== "/api/login") showLogin();
+  data._status = res.status;
+  return data;
+}
+function showLogin() {
+  $("login").classList.remove("hidden");
+  $("app").classList.add("hidden");
+  if (state.events) { state.events.close(); state.events = null; }
+}
+function showApp() {
+  $("login").classList.add("hidden");
+  $("app").classList.remove("hidden");
+}
+function banner(text, kind) {
+  const el = $("banner");
+  if (!text) { el.classList.add("hidden"); return; }
+  el.textContent = text;
+  el.className = "banner" + (kind ? " " + kind : "");
+}
+function confirmDialog(title, text) {
+  const dialog = $("confirm");
+  $("confirm-title").textContent = title;
+  $("confirm-text").textContent = text;
+  dialog.showModal();
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "yes"), { once: true });
+  });
+}
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+}
+function helpLine(key) {
+  const text = state.help[key] || "";
+  if (!text) return "";
+  return '<p class="help">' + escapeHtml(text) + ' <a href="' + GUIDE + '" target="_blank" rel="noreferrer">User Guide</a></p>';
+}
+
+async function boot() {
+  const session = await api("/api/session");
+  if (!session.authenticated) { showLogin(); return; }
+  state.csrf = session.csrf;
+  showApp();
+  const help = await api("/api/help");
+  state.help = help.help || {};
+  await refreshStatus();
+  if (!session.setup_complete) openWizard();
+}
+
+async function refreshStatus() {
+  const data = await api("/api/status");
+  if (data.login_required) return;
+  state.status = data;
+  $("hostline").textContent = data.hostname || "This machine";
+  $("status-summary").textContent = data.summary || "";
+  const items = [
+    ["Installed", data.installed ? "Yes" : "Dire Wolf not installed"],
+    ["Version", data.version || "—"],
+    ["Running", data.running ? "Running" : (data.active_state || "stopped")],
+    ["Starts at boot", data.enabled || "—"],
+    ["Configuration", data.conf_exists ? data.conf_path : "No configuration file"],
+  ];
+  $("status-grid").innerHTML = items.map(([k, v]) => '<div class="stat"><span class="muted">' + escapeHtml(k) + "</span><b>" + escapeHtml(v) + "</b></div>").join("");
+  $("send-go").disabled = !data.running || !$("send-auth").checked;
+  document.querySelectorAll("[data-action]").forEach((btn) => { btn.disabled = !data.installed; });
+}
+
+function showIssues(issues) {
+  $("conf-issues").innerHTML = (issues || []).map((i) => '<div class="issue ' + escapeHtml(i.level) + '">Line ' + escapeHtml(i.line || "-") + ": " + escapeHtml(i.message) + "</div>").join("");
+}
+
+async function loadConfig() {
+  const data = await api("/api/config");
+  if (data.error) { banner(data.error, "bad"); return; }
+  $("conf-text").value = data.content || "";
+  $("conf-path").textContent = data.path + (data.exists ? "" : " (not created yet)");
+  showIssues(data.issues || []);
+  $("conf-diff").classList.add("hidden");
+  $("conf-save").classList.add("hidden");
+  const backups = data.backups || [];
+  $("backups").innerHTML = backups.length ? backups.map((name) => '<div class="row"><span>' + escapeHtml(name) + '</span><button type="button" class="secondary" data-backup="' + escapeHtml(name) + '">Preview restore</button></div>').join("") : "None yet.";
+}
+
+async function previewConfig(content) {
+  const data = await api("/api/config/preview", { method: "POST", body: JSON.stringify({ content }) });
+  if (data.error) { banner(data.error, "bad"); return null; }
+  $("conf-diff").textContent = data.diff || "No changes.";
+  $("conf-diff").classList.remove("hidden");
+  showIssues(data.issues || []);
+  $("conf-save").classList.toggle("hidden", !!data.errors || data.unchanged);
+  return data;
+}
+
+async function saveConfig(content) {
+  const ok = await confirmDialog("Save configuration?", "This writes direwolf.conf after making a backup. It does not restart Dire Wolf, and it does not transmit by itself.");
+  if (!ok) return;
+  const data = await api("/api/config/save", { method: "POST", body: JSON.stringify({ content, confirm: true }) });
+  if (data.error) { banner(data.error, "bad"); showIssues(data.issues || []); return; }
+  banner(data.message, data.restart_needed ? "" : "ok");
+  await loadConfig();
+}
+
+async function loadHealth() {
+  const data = await api("/api/health");
+  $("health").innerHTML = (data.checks || []).map((c) => '<div class="check"><span class="dot ' + (c.ok ? "ok" : "bad") + '"></span><div><b>' + escapeHtml(c.name) + "</b><div>" + escapeHtml(c.detail) + "</div>" + (c.fix ? '<div class="help">' + escapeHtml(c.fix) + "</div>" : "") + "</div></div>").join("");
+}
+
+async function loadAudio() {
+  const data = await api("/api/audio");
+  const digi = data.digirig || {};
+  $("digirig-note").textContent = digi.note || "";
+  const devices = (data.audio && data.audio.capture) || [];
+  $("adevice").innerHTML = devices.map((d) => '<option value="' + escapeHtml(d.alsa_by_id) + '">' + escapeHtml(d.alsa_by_id + " — " + d.card_name + " / " + d.device_name) + "</option>").join("") || "<option value=''>No capture devices found</option>";
+  if (digi.suggested_adevice) $("adevice").value = digi.suggested_adevice;
+  const serial = data.serial || [];
+  const pttOptions = serial.map((s) => '<option value="' + escapeHtml(s.path + " RTS") + '">' + escapeHtml(s.path + " RTS") + "</option>");
+  pttOptions.push('<option value="CM108">CM108 (listed only, not opened)</option>');
+  $("ptt").innerHTML = pttOptions.join("");
+  if (digi.suggested_ptt) $("ptt").value = digi.suggested_ptt;
+  $("audio-raw").textContent = [
+    "Capture:", data.audio ? data.audio.capture_raw : "",
+    "Playback:", data.audio ? data.audio.playback_raw : "",
+    "Serial:", serial.map((s) => s.path + " -> " + s.target).join("\n") || "none",
+    "Current ADEVICE:", (data.adevice || []).join(" | ") || "not set",
+    "Current PTT:", (data.ptt || []).join(" | ") || "not set",
+    "Holders:", data.holders || "none",
+  ].join("\n");
+}
+
+function formSection(kind, title, hint, templateKey) {
+  const forms = state.forms || {};
+  const rows = forms[kind] || [];
+  const tpl = (forms.templates || {})[templateKey];
+  return "<p class='muted'>" + escapeHtml(title) + "</p>"
+    + (rows.length ? rows.map((r) => "<pre>" + escapeHtml(r.raw) + "</pre>").join("") : "<p class='muted'>No active lines yet.</p>")
+    + '<label for="' + kind + '-line">Line to add or replace</label>'
+    + '<input id="' + kind + '-line" placeholder="' + escapeHtml(hint) + '">'
+    + helpLine(hint.split(" ")[0])
+    + '<div class="row" style="margin-top:.7rem"><button type="button" data-form-preview="' + kind + '">Preview diff</button>'
+    + (tpl ? '<button type="button" class="secondary" data-template="' + templateKey + '" data-kind="' + kind + '">Use template</button>' : "")
+    + "</div>"
+    + (tpl ? '<p class="help">' + escapeHtml(tpl.explain) + "</p>" : "")
+    + '<pre id="' + kind + '-diff" class="hidden"></pre>'
+    + '<button type="button" class="hidden" data-form-save="' + kind + '">Save this change</button>';
+}
+
+async function loadForms() {
+  state.forms = await api("/api/forms");
+  $("beacon-body").innerHTML = formSection("beacon", "Beacon lines currently in the file.", "PBEACON", "beacon");
+  $("digi-body").innerHTML = formSection("digipeater", "Digipeater lines currently in the file.", "DIGIPEAT", "digipeater");
+  $("igate-body").innerHTML = formSection("igate", "iGate lines currently in the file. The APRS-IS passcode stays hidden unless you reveal it in the configuration editor.", "IGSERVER", "igate");
+}
+
+function directiveOf(line) {
+  const trimmed = line.trim().replace(/^#\s*/, "");
+  if (!trimmed) return null;
+  return trimmed.split(/\s+/)[0].toUpperCase();
+}
+
+async function previewForm(kind) {
+  const input = $(kind + "-line");
+  const line = input.value.trim();
+  if (!line) { banner("Enter a configuration line first.", "bad"); return; }
+  const directive = directiveOf(line);
+  if (!directive) { banner("That line does not start with a directive.", "bad"); return; }
+  const data = await api("/api/forms/preview", { method: "POST", body: JSON.stringify({ lines: { [directive]: [line] } }) });
+  if (data.error) { banner(data.error, "bad"); return; }
+  const diff = $(kind + "-diff");
+  diff.textContent = data.diff || "No changes.";
+  diff.classList.remove("hidden");
+  const save = document.querySelector('[data-form-save="' + kind + '"]');
+  save.classList.remove("hidden");
+  save.dataset.content = data.content || "";
+  banner(data.errors ? "The proposed change has errors." : "Review the diff before saving.", data.errors ? "bad" : "");
+}
+
+function connectLogs() {
+  if (state.events) return;
+  const log = $("log");
+  state.events = new EventSource("/api/events");
+  state.events.onmessage = (event) => {
+    let data;
+    try { data = JSON.parse(event.data); } catch { return; }
+    const div = document.createElement("div");
+    div.textContent = data.line || "";
+    if (data.kind === "packet") div.className = "packet";
+    log.appendChild(div);
+    log.scrollTop = log.scrollHeight;
+    if (data.level && typeof data.level.rec === "number") {
+      const pct = Math.max(0, Math.min(100, data.level.rec));
+      $("meter").style.width = pct + "%";
+      const extra = data.level.mark == null ? "" : " (" + data.level.mark + "/" + data.level.space + ")";
+      $("meter-label").textContent = "audio level = " + data.level.rec + extra;
+    }
+  };
+}
+
+function showView(name) {
+  document.querySelectorAll(".view").forEach((el) => el.classList.add("hidden"));
+  $("view-" + name).classList.remove("hidden");
+  document.querySelectorAll("#nav button").forEach((btn) => btn.classList.toggle("active", btn.dataset.view === name));
+  if (name === "status") refreshStatus();
+  if (name === "health") loadHealth();
+  if (name === "config") loadConfig();
+  if (name === "audio") loadAudio();
+  if (name === "beacon" || name === "digi" || name === "igate") loadForms();
+  if (name === "logs" || name === "audio") connectLogs();
+  if (name === "send") refreshStatus();
+}
+
+const wizardSteps = ["Password", "Callsign", "Audio", "PTT", "Review"];
+function openWizard() {
+  state.wizard = 0;
+  renderWizard();
+  $("wizard").showModal();
+}
+function renderWizard() {
+  $("wiz-steps").innerHTML = wizardSteps.map((name, i) => '<span class="' + (i === state.wizard ? "on" : "") + '">' + (i + 1) + ". " + name + "</span>").join("");
+  const body = $("wiz-body");
+  if (state.wizard === 0) {
+    body.innerHTML = "<p>You are signed in. You can change the dashboard password now, or keep the initial one and change it later.</p>"
+      + '<label>Current password</label><input id="wiz-current" type="password">'
+      + '<label>New password (at least 12 characters)</label><input id="wiz-new" type="password">'
+      + '<p class="help">The initial password is stored only on this machine, in a root-only file. It is never placed in the project repository.</p>';
+  } else if (state.wizard === 1) {
+    body.innerHTML = "<p>Set the station callsign. Use your call, and an SSID if you want one, such as K5LEB-7.</p>"
+      + '<label>MYCALL</label><input id="wiz-call" placeholder="K5LEB" value="' + escapeHtml(state.wizCall) + '">'
+      + helpLine("MYCALL")
+      + '<label>Modem</label><select id="wiz-modem"><option value="1200">1200 baud APRS (default)</option><option value="9600">9600 baud</option><option value="300">300 baud HF</option></select>'
+      + helpLine("MODEM");
+  } else if (state.wizard === 2) {
+    body.innerHTML = "<p>Choose the sound device. If a Digirig is connected, it is suggested automatically. Detection only lists devices.</p><label>ADEVICE</label><select id='wiz-audio'></select>" + helpLine("ADEVICE") + "<p id='wiz-digi' class='help'></p>";
+    loadAudio().then(() => {
+      $("wiz-audio").innerHTML = $("adevice").innerHTML;
+      $("wiz-audio").value = state.wizAudio || $("adevice").value;
+      $("wiz-digi").textContent = $("digirig-note").textContent;
+    });
+  } else if (state.wizard === 3) {
+    body.innerHTML = "<p>Choose how the radio is keyed. For a Digirig, RTS on the CP210x serial port is the usual choice. This wizard does not open that port.</p><label>PTT</label><select id='wiz-ptt'></select>" + helpLine("PTT");
+    loadAudio().then(() => {
+      $("wiz-ptt").innerHTML = $("ptt").innerHTML;
+      $("wiz-ptt").value = state.wizPtt || $("ptt").value;
+    });
+  } else {
+    body.innerHTML = "<p>The wizard will put the choices into a proposed configuration and show a diff. Nothing is saved until you confirm, and Dire Wolf is not started.</p><pre id='wiz-diff'>Preparing preview…</pre>";
+    previewWizard();
+  }
+  $("wiz-next").textContent = state.wizard === wizardSteps.length - 1 ? "Finish" : "Next";
+}
+async function previewWizard() {
+  const lines = {};
+  if (state.wizCall) lines.MYCALL = ["MYCALL " + state.wizCall];
+  if (state.wizModem) lines.MODEM = ["MODEM " + state.wizModem];
+  if (state.wizAudio) lines.ADEVICE = ["ADEVICE " + state.wizAudio];
+  if (state.wizPtt) lines.PTT = ["PTT " + state.wizPtt];
+  const data = await api("/api/forms/preview", { method: "POST", body: JSON.stringify({ lines }) });
+  state.wizContent = data.content || "";
+  $("wiz-diff").textContent = data.diff || data.error || "No changes.";
+}
+
+$("login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const data = await api("/api/login", { method: "POST", body: JSON.stringify({ password: $("password").value }) });
+  if (!data.ok) {
+    $("login-error").textContent = data.error || "Sign in failed.";
+    $("login-error").classList.remove("hidden");
+    return;
+  }
+  state.csrf = data.csrf;
+  $("password").value = "";
+  showApp();
+  const help = await api("/api/help");
+  state.help = help.help || {};
+  await refreshStatus();
+  if (!data.setup_complete) openWizard();
+});
+$("logout").addEventListener("click", async () => {
+  await api("/api/logout", { method: "POST", body: "{}" });
+  state.csrf = "";
+  showLogin();
+});
+$("nav").addEventListener("click", (event) => {
+  const btn = event.target.closest("button[data-view]");
+  if (btn) showView(btn.dataset.view);
+});
+document.querySelectorAll("[data-action]").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const action = btn.dataset.action;
+    const ok = await confirmDialog(
+      action[0].toUpperCase() + action.slice(1) + " Dire Wolf?",
+      "This can key the radio. Starting or restarting Dire Wolf may transmit if a beacon, digipeater, or iGate transmit setting is enabled. Continue only if you intend that."
+    );
+    if (!ok) return;
+    const data = await api("/api/service", { method: "POST", body: JSON.stringify({ action, confirm: true }) });
+    banner(data.message || data.error || "", data.ok ? "ok" : "bad");
+    refreshStatus();
+  });
+});
+$("conf-preview").addEventListener("click", () => previewConfig($("conf-text").value));
+$("conf-save").addEventListener("click", () => saveConfig($("conf-text").value));
+$("conf-reload").addEventListener("click", loadConfig);
+$("conf-reveal").addEventListener("click", async () => {
+  const data = await api("/api/config/reveal", { method: "POST", body: "{}" });
+  if (data.error) { banner(data.error, "bad"); return; }
+  $("conf-text").value = data.content || "";
+});
+$("backups").addEventListener("click", async (event) => {
+  const btn = event.target.closest("[data-backup]");
+  if (!btn) return;
+  const data = await api("/api/backup/preview", { method: "POST", body: JSON.stringify({ name: btn.dataset.backup }) });
+  if (data.error) { banner(data.error, "bad"); return; }
+  $("conf-text").value = data.content || "";
+  $("conf-diff").textContent = data.diff || "";
+  $("conf-diff").classList.remove("hidden");
+  $("conf-save").classList.remove("hidden");
+});
+$("audio-apply").addEventListener("click", async () => {
+  const lines = {};
+  if ($("adevice").value) lines.ADEVICE = ["ADEVICE " + $("adevice").value];
+  if ($("ptt").value) lines.PTT = ["PTT " + $("ptt").value];
+  const data = await api("/api/forms/preview", { method: "POST", body: JSON.stringify({ lines }) });
+  if (data.error) { banner(data.error, "bad"); return; }
+  showView("config");
+  $("conf-text").value = data.content || "";
+  $("conf-diff").textContent = data.diff || "";
+  $("conf-diff").classList.remove("hidden");
+  $("conf-save").classList.remove("hidden");
+  banner("Review the diff, then save if it looks right. Dire Wolf will not be restarted.", "");
+});
+document.body.addEventListener("click", async (event) => {
+  const preview = event.target.closest("[data-form-preview]");
+  if (preview) previewForm(preview.dataset.formPreview);
+  const tpl = event.target.closest("[data-template]");
+  if (tpl) {
+    const template = ((state.forms || {}).templates || {})[tpl.dataset.template];
+    if (!template) return;
+    const first = Object.values(template.lines)[0];
+    const input = $(tpl.dataset.kind + "-line");
+    if (input && first) input.value = first[0];
+    banner(template.explain, "");
+  }
+  const save = event.target.closest("[data-form-save]");
+  if (save && save.dataset.content) saveConfig(save.dataset.content);
+});
+$("send-kind").addEventListener("change", () => {
+  const message = $("send-kind").value === "message";
+  $("send-message").classList.toggle("hidden", !message);
+  $("send-packet").classList.toggle("hidden", message);
+});
+$("send-auth").addEventListener("change", () => {
+  $("send-go").disabled = !$("send-auth").checked || !(state.status && state.status.running);
+});
+$("send-go").addEventListener("click", async () => {
+  if (!(state.status && state.status.running)) return;
+  const kind = $("send-kind").value;
+  const body = { kind, authorize_transmission: $("send-auth").checked };
+  if (kind === "message") {
+    body.source = $("send-source").value;
+    body.addressee = $("send-to").value;
+    body.text = $("send-text").value;
+    body.dest = "APDW18";
+    body.path = "WIDE1-1";
+  } else {
+    body.packet = $("send-raw").value;
+  }
+  const data = await api("/api/send", { method: "POST", body: JSON.stringify(body) });
+  $("send-result").textContent = data.message || data.error || "";
+});
+$("wizard-open").addEventListener("click", openWizard);
+$("wiz-close").addEventListener("click", () => $("wizard").close());
+$("wiz-back").addEventListener("click", () => { if (state.wizard > 0) { state.wizard -= 1; renderWizard(); } });
+$("wiz-next").addEventListener("click", async () => {
+  if (state.wizard === 0 && $("wiz-new") && $("wiz-new").value) {
+    const data = await api("/api/password", { method: "POST", body: JSON.stringify({ current: $("wiz-current").value, new: $("wiz-new").value }) });
+    if (data.error) { banner(data.error, "bad"); return; }
+    banner("Password updated.", "ok");
+  }
+  if (state.wizard === 1) {
+    state.wizCall = $("wiz-call").value.trim();
+    state.wizModem = $("wiz-modem").value;
+  }
+  if (state.wizard === 2 && $("wiz-audio")) state.wizAudio = $("wiz-audio").value;
+  if (state.wizard === 3 && $("wiz-ptt")) state.wizPtt = $("wiz-ptt").value;
+  if (state.wizard === wizardSteps.length - 1) {
+    if (state.wizContent) {
+      $("wizard").close();
+      showView("config");
+      $("conf-text").value = state.wizContent;
+      await previewConfig(state.wizContent);
+    }
+    await api("/api/wizard/complete", { method: "POST", body: "{}" });
+    return;
+  }
+  state.wizard += 1;
+  renderWizard();
+});
+boot();
