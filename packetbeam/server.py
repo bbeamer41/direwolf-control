@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import ai, ax25, bbs, conf, responder, system
+from . import ai, ax25, bbs, conf, errors, responder, system
 from .auth import (DEFAULT_PASSWORD, RateLimit, Sessions, callsign_names,
                    hash_password, load_env, password_problem, verify_password, write_env)
 
@@ -126,7 +126,7 @@ def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 
 class Handler(BaseHTTPRequestHandler):
     """Handle browser and API requests for one connection."""
-    server_version = "PacketBeam/0.4.8"
+    server_version = "PacketBeam/0.4.9"
     sys_version = ""
     timeout = 30
 
@@ -140,8 +140,12 @@ class Handler(BaseHTTPRequestHandler):
         """Reject requests from addresses outside the allowed networks."""
         if client_allowed(self._peer()):
             return False
-        self._send(403, b"Forbidden\n", "text/plain; charset=utf-8")
+        self._send(403, b"PacketBeam refused this connection because the client address is not on the local network or Tailscale. Open the dashboard from your home network or connect to Tailscale.\n", "text/plain; charset=utf-8")
         return True
+
+    def send_response(self, code: int, message: str | None = None) -> None:
+        self._response_started = True
+        super().send_response(code, message)
 
     def _send(self, status: int, body: bytes, content_type: str, headers: dict | None = None) -> None:
         """Send a response with security and cache-control headers."""
@@ -164,6 +168,18 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def _json(self, payload: dict, status: int = 200, headers: dict | None = None) -> None:
+        failed = status >= 400 or payload.get("ok") is False
+        if failed or payload.get("error"):
+            payload = dict(payload)
+            path = urlparse(getattr(self, "path", "") or "").path
+            method = getattr(self, "command", "") or "request"
+            extra = getattr(self, "_request_secrets", ())
+            if "error" in payload and payload.get("error") is not None:
+                payload["error"] = errors.api_message(payload["error"], status, method, path, extra)
+            if failed and isinstance(payload.get("message"), str) and (payload.get("ok") is False or "error" not in payload):
+                payload["message"] = errors.api_message(payload["message"], status, method, path, extra)
+            if failed and "error" not in payload and "message" not in payload:
+                payload["error"] = errors.api_message("", status, method, path, extra)
         status, body, ctype = json_bytes(payload, status)
         self._send(status, body, ctype, headers)
 
@@ -185,7 +201,7 @@ class Handler(BaseHTTPRequestHandler):
         """Return the current session, or send a 401 response and return None."""
         session = self._session()
         if not session:
-            self._json({"error": "Please sign in.", "login_required": True}, 401)
+            self._json({"error": "You are not signed in, or your session has expired. Sign in to PacketBeam again.", "login_required": True}, 401)
             return None
         return session
 
@@ -203,20 +219,22 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(raw_length)
         except ValueError:
-            self._json({"error": "The request length is invalid."}, 400)
+            self._json({"error": "PacketBeam rejected the request because its Content-Length header is not a number. Reload the page and try again."}, 400)
             return None
         if length < 0 or length > MAX_BODY:
-            self._json({"error": "The request is too large."}, 413)
+            self._json({"error": f"PacketBeam rejected the request because its size is invalid or larger than the {MAX_BODY // 1024} KB limit. Send a smaller configuration or message."}, 413)
             return None
         raw = self.rfile.read(length) if length else b"{}"
         try:
             data = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            self._json({"error": "The request was not valid JSON."}, 400)
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            self._json({"error": errors.describe("PacketBeam could not read the request as JSON", exc,
+                                                  "Reload the page and try again.")}, 400)
             return None
         if not isinstance(data, dict):
-            self._json({"error": "The request was not a JSON object."}, 400)
+            self._json({"error": "The request was not a JSON object. Reload the page and try again."}, 400)
             return None
+        self._request_secrets = errors.request_secrets(data)
         return data
 
     def _password_gate(self, method: str, path: str) -> bool:
@@ -253,7 +271,7 @@ class Handler(BaseHTTPRequestHandler):
         if self._password_gate(self.command, urlparse(self.path).path):
             return
         self.close_connection = True
-        self._json({"error": "Method not allowed."}, 405)
+        self._json({"error": f"PacketBeam does not support {self.command} requests. Use the dashboard page, which sends GET and POST requests."}, 405)
 
     do_PUT = _other_method
     do_PATCH = _other_method
@@ -287,7 +305,7 @@ class Handler(BaseHTTPRequestHandler):
                 "index.html": "text/html; charset=utf-8",
             }
             if name not in types:
-                self._send(404, b"Not found\n", "text/plain; charset=utf-8")
+                self._send(404, b"PacketBeam could not find the requested page or file. Go to the dashboard home page and reload it.\n", "text/plain; charset=utf-8")
                 return
             self._static(name, types[name])
             return
@@ -299,7 +317,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"authenticated": True, "csrf": session["csrf"], "setup_complete": setup_complete()})
             return
         if not path.startswith("/api/"):
-            self._send(404, b"Not found\n", "text/plain; charset=utf-8")
+            self._send(404, b"PacketBeam could not find the requested page or file. Go to the dashboard home page and reload it.\n", "text/plain; charset=utf-8")
             return
         session = self._require_auth()
         if not session:
@@ -349,7 +367,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/ai/context":
             self._json({"context": station_context(), "enabled": ai.load_settings(STATE_DIR)["enabled"]})
             return
-        self._json({"error": "Not found."}, 404)
+        self._json({"error": f"PacketBeam has no API endpoint {self.command} {path}. Reload the page; the browser may be showing an older version of the dashboard."}, 404)
 
     def do_POST(self) -> None:
         """Authenticate and authorize a request before dispatching a state-changing or sensitive operation."""
@@ -417,7 +435,7 @@ class Handler(BaseHTTPRequestHandler):
             with auth_lock:
                 # Another request may have changed the password while this one waited.
                 if sessions.get(self._cookie_token()) is not session:
-                    self._json({"error": "Please sign in.", "login_required": True}, 401)
+                    self._json({"error": "You are not signed in, or your session has expired. Sign in to PacketBeam again.", "login_required": True}, 401)
                     return
                 self._change_password(data)
             return
@@ -471,16 +489,16 @@ class Handler(BaseHTTPRequestHandler):
                 "issues": [i.as_dict() for i in conf.validate(text)],
             })
             return
-        self._json({"error": "Not found."}, 404)
+        self._json({"error": f"PacketBeam has no API endpoint {self.command} {path}. Reload the page; the browser may be showing an older version of the dashboard."}, 404)
 
     def _static(self, name: str, content_type: str) -> None:
         """Serve a file from the static directory, refusing paths outside it."""
         target = (STATIC / name).resolve()
         if STATIC.resolve() not in target.parents and target != STATIC.resolve():
-            self._send(404, b"Not found\n", "text/plain; charset=utf-8")
+            self._send(404, b"PacketBeam could not find the requested page or file. Go to the dashboard home page and reload it.\n", "text/plain; charset=utf-8")
             return
         if not target.is_file():
-            self._send(404, b"Not found\n", "text/plain; charset=utf-8")
+            self._send(404, b"PacketBeam could not find the requested page or file. Go to the dashboard home page and reload it.\n", "text/plain; charset=utf-8")
             return
         self._send(200, target.read_bytes(), content_type)
 
@@ -553,7 +571,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         state = system.unit_state()
         if not state["installed"]:
-            self._json({"error": "Dire Wolf is not installed on this machine."}, 409)
+            self._json({"error": "Dire Wolf is not installed on this machine, so the dashboard cannot control it. Install it with: sudo apt install direwolf"}, 409)
             return
         ok, message = system.service_action(action)
         payload = status_payload()
@@ -613,7 +631,7 @@ class Handler(BaseHTTPRequestHandler):
         issues = conf.validate(content)
         if any(i.level == "error" for i in issues):
             self._json({
-                "error": "The configuration has errors, so it was not saved.",
+                "error": f"The proposed configuration for {conf_path()} has errors, so it was not saved. Correct the lines listed below and preview it again.",
                 "issues": [i.as_dict() for i in issues],
             }, 400)
             return
@@ -739,7 +757,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         state = system.unit_state()
         if not state["running"]:
-            self._json({"error": "Dire Wolf is not running, so nothing was sent."}, 409)
+            self._json({"error": "Dire Wolf is not running, so nothing was sent. Start Dire Wolf on the Status page after confirming that it is safe to transmit."}, 409)
             return
         exists, current, err = system.read_conf()
         if err:
@@ -747,7 +765,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         port = conf.kiss_port(current)
         if port == 0:
-            self._json({"error": "KISS TCP is disabled in direwolf.conf (KISSPORT 0)."}, 409)
+            self._json({"error": "KISS TCP is disabled in direwolf.conf (KISSPORT 0), so the dashboard cannot send packets. Set KISSPORT to an available port such as 8001, save, and restart Dire Wolf when you are ready."}, 409)
             return
         kind = str(data.get("kind", "packet"))
         if kind == "test":
@@ -781,7 +799,8 @@ class Handler(BaseHTTPRequestHandler):
             channel = 0 if kind == "test" else int(data.get("channel", 0) or 0)
             payload = ax25.kiss_wrap(frame, channel)
         except (ax25.PacketError, ValueError) as exc:
-            self._json({"error": str(exc)}, 400)
+            self._json({"error": errors.describe("Could not build the packet, so nothing was sent", exc,
+                                                  "Check the callsigns, path, channel and message text.")}, 400)
             return
         problem = conf.transmit_call_problem(current if exists else "")
         if not problem and conf.is_placeholder_call(source):
@@ -790,13 +809,16 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": problem + " Nothing was sent."}, 409)
             return
         if not any(item["args"] for item in conf.active_directives(current if exists else "").get("PTT", [])):
-            self._json({"error": "No active PTT line is set in direwolf.conf, so nothing was sent."}, 409)
+            self._json({"error": "No active PTT line is set in direwolf.conf, so nothing was sent. Add a PTT line for your radio interface on the Configuration page and save it."}, 409)
             return
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
                 sock.sendall(payload)
-        except OSError:
-            self._json({"error": f"Could not connect to Dire Wolf's KISS port {port} on this machine. Nothing was sent."}, 502)
+        except OSError as exc:
+            self._json({"error": errors.describe(
+                f"Could not deliver the packet to Dire Wolf's KISS port 127.0.0.1:{port}", exc,
+                "Check Dire Wolf with: journalctl -u direwolf") +
+                " Check the Dire Wolf log before sending again, to avoid transmitting the same packet twice."}, 502)
             return
         self._json({"ok": True, "message": f"The frame was handed to Dire Wolf on KISS port {port}."})
 
@@ -831,7 +853,10 @@ class Handler(BaseHTTPRequestHandler):
         hashed = hash_password(new)
         proc = system.run(["sudo", "-n", system.HELPER, "update-hash"], input_text=hashed + "\n")
         if proc.returncode != 0:
-            self._json({"error": "The password could not be saved. Ask an administrator to run packetbeam set-password."}, 500)
+            self._json({"error": errors.end(
+                f"Could not save the dashboard password to {ENV_PATH}: " +
+                (proc.stderr or f"the PacketBeam helper {system.HELPER} exited with code {proc.returncode} without an error message").strip()
+            ) + " Ask an administrator to run: sudo packetbeam set-password"}, 500)
             return
         settings["PASSWORD_HASH"] = hashed
         settings.pop("must_change_password", None)
@@ -941,8 +966,8 @@ class Handler(BaseHTTPRequestHandler):
         except ai.AIError as exc:
             self._json({"error": exc.message}, exc.status)
             return
-        except OSError:
-            self._json({"error": "The AI settings could not be saved on this computer."}, 500)
+        except OSError as exc:
+            self._json({"error": errors.describe(f"Could not save the AI settings in {STATE_DIR}", exc, errors.LOG_HINT)}, 500)
             return
         payload = ai_settings_payload()
         payload["ok"] = True
@@ -1028,11 +1053,20 @@ class Handler(BaseHTTPRequestHandler):
             event("done", done)
         except ai.AIError as exc:
             try:
-                event("error", {"error": exc.message})
+                event("error", {"error": errors.api_message(exc.message, 500, "POST", urlparse(self.path).path,
+                                                            getattr(self, "_request_secrets", ()))})
             except OSError:
                 pass
         except (BrokenPipeError, ConnectionResetError):
             pass
+        except Exception as exc:
+            message = errors.unexpected(f"The AI helper failed while reading an answer from {target['url']}", exc,
+                                        getattr(self, "_request_secrets", ()))
+            errors.log_unexpected(message, exc)
+            try:
+                event("error", {"error": message})
+            except OSError:
+                pass
 
     # ------------------------------------------------------------ on-air responder
 
@@ -1043,8 +1077,8 @@ class Handler(BaseHTTPRequestHandler):
         except responder.ResponderError as exc:
             self._json({"error": str(exc)}, 400)
             return
-        except OSError:
-            self._json({"error": "The responder settings could not be saved."}, 500)
+        except OSError as exc:
+            self._json({"error": errors.describe(f"Could not save the responder settings in {STATE_DIR}", exc, errors.LOG_HINT)}, 500)
             return
         payload = responder_status()
         payload["message"] = "Responder settings saved."
@@ -1092,12 +1126,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         state = system.linbpq_unit_state()
         if not state["unit_present"]:
-            self._json({"error": "The LinBPQ service is not installed on this machine."}, 409)
+            self._json({"error": "The LinBPQ service (linbpq.service) is not installed on this machine. Run PacketBeam's installer with sudo ./install.sh to install LinBPQ, or install LinBPQ yourself."}, 409)
             return
         ok, message = system.linbpq_service_action(action)
         payload = linbpq_payload()
         payload["ok"] = ok
-        payload["message"] = message if ok else friendly_service_error(message)
+        payload["message"] = message if ok else friendly_service_error(message, "LinBPQ")
         self._json(payload, 200 if ok else 500)
 
     def _bbs_preview(self, data: dict) -> None:
@@ -1175,7 +1209,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         issues = bbs.validate_bpq(content)
         if any(i["level"] == "error" for i in issues):
-            self._json({"error": "The LinBPQ configuration has errors, so it was not saved.", "issues": issues}, 400)
+            self._json({"error": "The proposed LinBPQ configuration for /opt/linbpq/bpq32.cfg has errors, so it was not saved. Correct the problems listed below and preview it again.", "issues": issues}, 400)
             return
         ok, message = system.write_bpq(content)
         if not ok:
@@ -1843,23 +1877,28 @@ def classify_log(line: str) -> dict:
     return {"line": line, "kind": kind, "level": level}
 
 
-def friendly_service_error(message: str) -> str:
-    """Turn common service-control errors into messages that suggest a fix."""
+def friendly_service_error(message: str, service: str = "Dire Wolf") -> str:
+    """Keep the original service-control error and suggest a fix."""
+    unit = "linbpq" if service == "LinBPQ" else "direwolf"
     low = message.lower()
+    detail = message.strip().rstrip(".") or "systemd gave no reason"
     if "not found" in low or "could not be found" in low:
-        return "The Dire Wolf service was not found on this machine."
-    if "password" in low or "sudo" in low:
-        return "The dashboard is not allowed to control the Dire Wolf service. Check the sudoers rule for direwolfctl."
-    if "assert" in low:
-        return "Dire Wolf did not start. Its service requires /etc/direwolf.conf to exist."
-    return "Dire Wolf could not be controlled: " + message
+        fix = f"The {unit}.service unit is missing. Run PacketBeam's installer again to install the missing software."
+    elif "password" in low or "sudo" in low:
+        fix = f"The dashboard may not be allowed to control {unit}.service. Check /etc/sudoers.d/direwolfctl."
+    elif "assert" in low and service == "Dire Wolf":
+        fix = f"Dire Wolf's service requires {conf_path()} to exist. Create and save that file on the Configuration page."
+    else:
+        fix = f"Check the service log with: journalctl -u {unit}"
+    return f"{detail}. {fix}"
 
 
 def friendly_conf_error(message: str) -> str:
-    """Explain configuration access errors caused by missing sudo permissions."""
+    """Keep the original configuration error and explain missing sudo permissions."""
     if "sudo" in message.lower():
-        return "The dashboard could not use its configuration helper. Check the sudoers rule for direwolfctl."
-    return message or "The configuration could not be read."
+        return (errors.end(message) +
+                " The dashboard uses its configuration helper through sudo. Check /etc/sudoers.d/direwolfctl.")
+    return message or f"The dashboard could not read {conf_path()}, and the helper gave no reason. {errors.LOG_HINT}"
 
 
 GUIDE = "https://github.com/wb2osz/direwolf/blob/master/doc/User-Guide.pdf"
@@ -1916,6 +1955,55 @@ TEMPLATES = {
 MAX_REQUEST_THREADS = 64
 
 
+def _guard_request(handler):
+    """Return and log a useful error if a request fails unexpectedly."""
+    import functools
+
+    @functools.wraps(handler)
+    def guarded(self):
+        self._response_started = False
+        self._request_secrets = []
+        try:
+            return handler(self)
+        except (BrokenPipeError, ConnectionResetError):
+            self.close_connection = True
+            return None
+        except Exception as exc:
+            method = getattr(self, "command", "") or "request"
+            try:
+                path = urlparse(self.path).path
+            except Exception:
+                path = "the dashboard"
+            try:
+                message = errors.unexpected(f"PacketBeam could not complete {method} {path}", exc,
+                                            self._request_secrets)
+                errors.log_unexpected(message, exc)
+            except Exception:
+                message = (f"PacketBeam could not complete {method}: {type(exc).__name__}: "
+                           f"the error details could not be displayed safely. {errors.LOG_HINT}")
+                sys.stderr.write(message + chr(10))
+            self.close_connection = True
+            try:
+                if not self._response_started:
+                    self._send(500, errors_json(message), "application/json; charset=utf-8",
+                               headers={"Connection": "close"})
+                else:
+                    event = "stream-error"
+                    self.wfile.write(("event: stream-error" + chr(10) + "data: " + json.dumps({"error": message}) + chr(10) * 2).encode("utf-8"))
+            except OSError:
+                pass
+            return None
+    return guarded
+
+
+def errors_json(message: str) -> bytes:
+    return json.dumps({"error": message}).encode("utf-8")
+
+
+Handler.do_GET = _guard_request(Handler.do_GET)
+Handler.do_POST = _guard_request(Handler.do_POST)
+
+
 class BoundedThreadingHTTPServer(ThreadingHTTPServer):
     """ThreadingHTTPServer that caps concurrent request worker threads."""
 
@@ -1933,7 +2021,7 @@ class BoundedThreadingHTTPServer(ThreadingHTTPServer):
                     b"HTTP/1.1 503 Service Unavailable\r\n"
                     b"Content-Type: text/plain; charset=utf-8\r\n"
                     b"Connection: close\r\n\r\n"
-                    b"Server busy.\n"
+                    b"PacketBeam is busy because too many requests are open. Wait a few seconds, or close other dashboard tabs, and try again.\n"
                 )
             except OSError:
                 pass
@@ -1958,7 +2046,11 @@ def serve() -> None:
     ai.remove_obsolete_secrets(STATE_DIR)
     bind = settings.get("BIND", "0.0.0.0")
     port = int(settings.get("PORT", "8765"))
-    httpd = BoundedThreadingHTTPServer((bind, port), Handler)
+    try:
+        httpd = BoundedThreadingHTTPServer((bind, port), Handler)
+    except OSError as exc:
+        raise OSError(f"Cannot start the PacketBeam dashboard on {bind}:{port}: {errors.reason(exc)}. "
+                      f"{errors.hint(exc)}".strip()) from exc
     get_responder()
     print(f"PacketBeam listening on {bind}:{port}", flush=True)
     httpd.serve_forever()
@@ -1983,8 +2075,13 @@ def restart_dashboard() -> bool:
             ["/usr/bin/systemctl", "try-restart", "packetbeam.service"],
             capture_output=True, text=True, timeout=30, check=False,
         )
-    except (OSError, subprocess.TimeoutExpired):
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(errors.describe("Could not restart packetbeam.service", exc, errors.LOG_HINT), file=sys.stderr)
         return False
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or f"systemctl exited with code {proc.returncode}").strip()
+        print(errors.end("Could not restart packetbeam.service: " + errors.redact(detail)) + " " + errors.LOG_HINT,
+              file=sys.stderr)
     return proc.returncode == 0
 
 
@@ -1994,7 +2091,8 @@ def remove_initial_password(path: str) -> None:
     try:
         initial.unlink(missing_ok=True)
     except OSError as exc:
-        print(f"Could not remove {initial}: {exc}", file=sys.stderr)
+        print(errors.describe(f"Could not remove the old initial password file {initial}", exc,
+                              "Delete that file manually because it contains the old password."), file=sys.stderr)
 
 
 def set_password() -> int:
@@ -2007,7 +2105,7 @@ def set_password() -> int:
     first = getpass.getpass("New dashboard password: ")
     second = getpass.getpass("Repeat password: ")
     if first != second:
-        print("The passwords did not match.", file=sys.stderr)
+        print("The two passwords did not match, so the password was not changed. Run sudo packetbeam set-password and enter the same password twice.", file=sys.stderr)
         return 1
     problem = password_problem(first, cli_identities(values))
     if problem:
@@ -2045,7 +2143,12 @@ def reset_password(argv: list[str]) -> int:
         return 1
     values = load_env(path)
     if not values:
-        print(f"Cannot read {path}.", file=sys.stderr)
+        try:
+            content = Path(path).read_text(encoding="utf-8")
+            detail = "the file is empty or contains no settings"
+        except (OSError, UnicodeError) as exc:
+            detail = errors.reason(exc)
+        print(f"Cannot reset the password because PacketBeam cannot read {path}: {detail}. Fix the file's permissions or restore it, then try again.", file=sys.stderr)
         return 1
     values["PASSWORD_HASH"] = hash_password(DEFAULT_PASSWORD)
     values.pop("must_change_password", None)
@@ -2059,6 +2162,22 @@ def reset_password(argv: list[str]) -> int:
 def main(argv: list[str] | None = None) -> int:
     """Handle command-line arguments. With no command, start the dashboard server."""
     argv = list(sys.argv[1:] if argv is None else argv)
+    try:
+        return _main(argv)
+    except KeyboardInterrupt:
+        print("PacketBeam was interrupted.", file=sys.stderr)
+        return 130
+    except EOFError:
+        print("PacketBeam stopped because no input was received. Run the command in a terminal and enter the password when prompted.", file=sys.stderr)
+        return 1
+    except Exception as exc:
+        command = argv[0] if argv else "serve"
+        message = errors.unexpected(f"PacketBeam command {command} failed", exc)
+        print(message, file=sys.stderr)
+        return 1
+
+
+def _main(argv: list[str]) -> int:
     if argv and argv[0] == "set-password":
         if len(argv) != 1:
             print("Usage: sudo packetbeam set-password", file=sys.stderr)
@@ -2069,5 +2188,8 @@ def main(argv: list[str] | None = None) -> int:
     if argv and argv[0] in {"-h", "--help", "help"}:
         print("Usage: packetbeam [serve|set-password|reset-password --default]")
         return 0
+    if argv and argv != ["serve"]:
+        print(f"Unknown command for PacketBeam: {argv[0]}. Usage: packetbeam [serve|set-password|reset-password --default]", file=sys.stderr)
+        return 2
     serve()
     return 0

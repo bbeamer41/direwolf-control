@@ -12,6 +12,7 @@ never followed, and responses are size limited.
 """
 
 from __future__ import annotations
+from . import errors
 
 import http.client
 import ipaddress
@@ -103,15 +104,15 @@ def check_url(url: str, resolver=socket.getaddrinfo) -> dict:
 
     try:
         infos = resolver(host, port, type=socket.SOCK_STREAM)
-    except (socket.gaierror, UnicodeError, OSError):
-        raise AIError(f"The name {host} could not be looked up. Check the spelling, or use the IP address.", 400)
+    except (socket.gaierror, UnicodeError, OSError) as exc:
+        raise AIError(f"The name {host} could not be looked up: {errors.reason(exc)}. Check the spelling, or use the IP address.", 400)
     addresses = []
     for info in infos:
         addr = info[4][0]
         if addr not in addresses:
             addresses.append(addr)
     if not addresses:
-        raise AIError(f"The name {host} could not be looked up.", 400)
+        raise AIError(f"The name {host} could not be looked up: DNS returned no addresses. Check the spelling, or use the IP address.", 400)
     for addr in addresses:
         if not address_allowed(addr):
             raise AIError(
@@ -157,24 +158,24 @@ def _open(target: dict, method: str, api_path: str, body: dict | None, token: st
         resp = conn.getresponse()
     except (socket.timeout, TimeoutError):
         conn.close()
-        raise AIError("Ollama did not answer in time. A large model on a slow computer can need a longer timeout.")
+        raise AIError(f"Ollama at {target['url']} did not answer within {timeout:g} seconds. Check that Ollama is running, or increase the timeout in AI helper settings. A large model on a slow computer can need more time.")
     except (ConnectionRefusedError, ConnectionResetError, OSError) as exc:
         conn.close()
         if isinstance(exc, ssl.SSLError):
-            raise AIError("The secure connection to Ollama failed. Check that the address uses the right http or https scheme.")
+            raise AIError(f"The secure connection to Ollama at {target['url']} failed: {errors.reason(exc)}. Check that the address uses the right http or https scheme and that the certificate is valid.")
         raise AIError(
-            f"Ollama is not reachable at {target['url']}. "
+            f"Ollama is not reachable at {target['url']}: {errors.reason(exc)}. "
             "Check that Ollama is running, that the address and port are right, and that a firewall is not blocking it."
         )
     if 300 <= resp.status < 400:
         conn.close()
-        raise AIError("The Ollama address redirected somewhere else. Redirects are not followed. Enter the final address directly.")
+        raise AIError(f"Ollama at {target['url']} redirected the request somewhere else (HTTP {resp.status}). Redirects are not followed. Enter the final address directly.")
     if resp.status in {401, 403}:
         conn.close()
-        raise AIError("Ollama, or the proxy in front of it, refused access. Check the optional access token.")
+        raise AIError(f"Ollama at {target['url']}, or the proxy in front of it, refused access (HTTP {resp.status}). Check the optional access token in AI helper settings.")
     if resp.status == 404:
         conn.close()
-        raise AIError("That address answered, but it does not look like Ollama. Check the port and any path prefix.")
+        raise AIError(f"{target['url']} answered, but the endpoint {api_path} was not found (HTTP 404). It does not look like Ollama. Check the port and any path prefix.")
     if resp.status == 400 and api_path == "/api/chat" and isinstance(body, dict):
         try:
             raw = resp.read(65536)
@@ -193,17 +194,28 @@ def _open(target: dict, method: str, api_path: str, body: dict | None, token: st
         if "context length" in low or "context window" in low or "exceed_context_size" in low:
             raise _ContextExceeded("The question and station information are too long for this model's context. "
                                    "Shorten the conversation, increase the model's context length in Ollama, or choose another model.")
-        raise AIError("Ollama returned an error (HTTP 400).")
+        detail = errors.redact(message or "no details were provided", [token] if token else [])[:300]
+        raise AIError(f"Ollama at {target['url']} rejected the request (HTTP 400): {detail}. Check the selected model or ask a shorter question.")
     if resp.status >= 400:
-        conn.close()
-        raise AIError(f"Ollama returned an error (HTTP {resp.status}).")
+        status = resp.status
+        try:
+            raw = resp.read(65536)
+            parsed = json.loads(raw.decode("utf-8", "replace"))
+            detail = str(parsed.get("error", "")) if isinstance(parsed, dict) else ""
+        except (OSError, ValueError, http.client.HTTPException):
+            detail = ""
+        finally:
+            conn.close()
+        detail = errors.redact(detail or "no details were provided", [token] if token else [])[:300]
+        raise AIError(f"Ollama at {target['url']} returned an error (HTTP {status}) for {api_path}: {detail}. "
+                      "Check the Ollama service log on that computer, and check the selected model.")
     return conn, resp
 
 
 def _read_limited(resp, limit: int) -> bytes:
     data = resp.read(limit + 1)
     if len(data) > limit:
-        raise AIError("The reply from Ollama was too large.")
+        raise AIError(f"The reply from Ollama was too large (more than {limit // 1024} KB), so PacketBeam stopped reading it. Check that the address points to Ollama.")
     return data
 
 
@@ -213,15 +225,15 @@ def get_json(target: dict, api_path: str, token: str = "", timeout: float = 10) 
     try:
         raw = _read_limited(resp, MAX_JSON_BYTES)
     except (socket.timeout, TimeoutError):
-        raise AIError("Ollama did not answer in time.")
+        raise AIError(f"Ollama at {target['url']} did not finish answering {api_path} within {timeout:g} seconds. Check that Ollama is running and try again.")
     finally:
         conn.close()
     try:
         data = json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
-        raise AIError("That address answered, but the reply was not from Ollama.")
+        raise AIError(f"{target['url']} answered {api_path}, but the reply was not valid Ollama data. Check the address, port and any path prefix.")
     if not isinstance(data, dict):
-        raise AIError("That address answered, but the reply was not from Ollama.")
+        raise AIError(f"{target['url']} answered {api_path}, but the reply was not valid Ollama data. Check the address, port and any path prefix.")
     return data
 
 
@@ -487,14 +499,14 @@ def chat_stream(target: dict, model: str, messages: list[dict], token: str, time
             try:
                 line = resp.readline(65536)
             except (socket.timeout, TimeoutError):
-                raise AIError("The AI answer took too long and was stopped. Try a smaller model or a longer timeout.")
-            except OSError:
-                raise AIError("The connection to Ollama was lost while the answer was being written.")
+                raise AIError(f"Ollama at {target['url']} stopped sending the answer from model {model}: the request timed out. Try a smaller model or a longer timeout.")
+            except OSError as exc:
+                raise AIError(f"The connection to Ollama at {target['url']} was lost while the answer was being written: {errors.reason(exc)}. Check that Ollama is still running and try again.")
             if not line:
                 break
             total += len(line)
             if total > MAX_STREAM_BYTES:
-                raise AIError("The AI answer was too long and was stopped.")
+                raise AIError(f"The AI answer from model {model} on Ollama at {target['url']} exceeded {MAX_STREAM_BYTES // 1024} KB and was stopped. Ask for a shorter answer or choose another model.")
             try:
                 item = json.loads(line.decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError):
@@ -504,8 +516,8 @@ def chat_stream(target: dict, model: str, messages: list[dict], token: str, time
             if item.get("error"):
                 message = str(item.get("error"))[:200]
                 if "not found" in message.lower():
-                    raise AIError("The selected model is not installed on the Ollama server. Choose another model in AI helper settings.")
-                raise AIError("Ollama reported an error: " + message)
+                    raise AIError(f"The selected model {model} is not installed on the Ollama server at {target['url']}. Choose another model in AI helper settings.")
+                raise AIError(f"Ollama at {target['url']} reported an error while running model {model}: {errors.end(errors.redact(message, [token] if token else []))} Check the Ollama service log or choose another model.")
             message = item.get("message")
             if isinstance(message, dict):
                 thinking = message.get("thinking")

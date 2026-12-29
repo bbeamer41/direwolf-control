@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.9 - 2026-12-29
+
+- Fixed saving the first `direwolf.conf` when the file did not exist yet, such as when finishing the setup wizard on a new machine. The temporary systemd unit used for this save could not create a file directly in `/etc`. It now uses a restricted sandbox that allows writes to the configuration directory, both for creating a missing file and for updating a file created after the dashboard started.
+- LinBPQ's `bpq32.cfg` already supported first saves in `/opt/linbpq`. If that directory is read-only, PacketBeam now saves it through the same kind of temporary unit.
+- Failed saves now show the configuration path and the reason, such as a read-only filesystem, missing permissions, or a full disk. The error does not include configuration contents or passcodes.
+- The write self-test now also creates and updates a scratch configuration directly in `/etc`, and checks the first save of a LinBPQ configuration.
+- Error messages throughout the dashboard, API, command line, installer and root helper now explain what failed, which file, service or device was involved, and why, with a suggested next step where possible. Unexpected errors show the error type and message and point to `journalctl -u packetbeam`. Errors do not show passwords, access tokens or APRS-IS passcodes.
+- Backups before every save and the diff preview are unchanged. Upgrading keeps existing settings and passwords, and does not start or restart Dire Wolf or LinBPQ.
+
 ## 0.4.8 - 2026-12-29
 
 - `install.sh` now installs Dire Wolf and LinBPQ as well as PacketBeam, unless they are already installed or skipped with `--no-direwolf` or `--no-linbpq`.

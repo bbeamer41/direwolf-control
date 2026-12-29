@@ -139,6 +139,44 @@ def worker(manifest_path, phase):
         require((backups / name).read_text() == "MYCALL N0CALL\n", "Dire Wolf backup is wrong")
         print("PASS write-conf created and updated a missing scratch configuration under /etc", flush=True)
 
+        # The default file is directly in /etc, which behaves differently from
+        # a subdirectory. Use a unique scratch name and never the live file.
+        direct = Path(m["direct_conf"])
+        point(direct)
+        name = invoke(h, "write_conf", "MYCALL N0CALL\n")
+        require(direct.read_text() == "MYCALL N0CALL\n", "missing configuration directly in /etc was not created")
+        require((backups / name).read_text() == "# No previous configuration existed.\n", "first-save backup is wrong")
+        name = invoke(h, "write_conf", "MYCALL N0CALL-1\n")
+        require(direct.read_text() == "MYCALL N0CALL-1\n", "configuration directly in /etc was not updated")
+        require((backups / name).read_text() == "MYCALL N0CALL\n", "second direct-save backup is wrong")
+        print("PASS write-conf created, backed up, and updated a scratch configuration directly in /etc", flush=True)
+
+        bpq_dir = Path(m["bpq"] or m["fallback_bpq"]).parent
+        first_bpq = bpq_dir / "first-bpq32.cfg"
+        h.BPQ_CONF = first_bpq
+        h.BPQ_PROPOSED = bpq_dir / "first-bpq32.cfg.proposed"
+        h._bpq_owner = lambda: (0, 0)
+        name = invoke(h, "write_bpq", "SCRATCH=first\n")
+        require(first_bpq.read_text() == "SCRATCH=first\n", "missing LinBPQ configuration was not created")
+        require((backups / name).read_text() == "# No previous LinBPQ configuration existed.\n",
+                "first LinBPQ backup is wrong")
+        first_bpq.unlink()
+        real_write = h._write_exclusive
+
+        def restricted_write(path, data, mode):
+            if Path(path).parent == bpq_dir:
+                import errno
+                raise OSError(errno.EROFS, "Read-only file system", str(path))
+            return real_write(path, data, mode)
+
+        h._write_exclusive = restricted_write
+        try:
+            invoke(h, "write_bpq", "SCRATCH=delegated\n")
+        finally:
+            h._write_exclusive = real_write
+        require(first_bpq.read_text() == "SCRATCH=delegated\n", "LinBPQ fallback did not create the configuration")
+        print("PASS write-bpq created a missing scratch LinBPQ configuration, including in a read-only directory", flush=True)
+
         live = Path(m["live_conf"])
         if live.is_file() and not read_only(live):
             print(f"PASS {live} is on a writable mount (checked without writing)", flush=True)
@@ -230,6 +268,7 @@ def main():
     live_backups = set(os.listdir(installed.BACKUPS)) if installed.BACKUPS.is_dir() else set()
 
     created = []
+    direct_conf = None
 
     def scratch(parent, prefix="packetbeam-selftest-"):
         path = Path(tempfile.mkdtemp(prefix="." + prefix, dir=parent))
@@ -247,6 +286,10 @@ def main():
         settings = scratch(installed.ENV.parent)
         backups = scratch(installed.BACKUPS)
         etc = scratch("/etc")
+        candidate = Path("/etc") / (etc.name + "-direwolf.conf")
+        require(not os.path.lexists(candidate), "scratch configuration path already exists")
+        require(candidate != live_conf, "scratch configuration matches the live path")
+        direct_conf = candidate
         conf = etc / "direwolf.conf"
         conf.write_text("MYCALL N0CALL-2\n", encoding="utf-8")
         os.chmod(conf, 0o640)
@@ -267,6 +310,7 @@ def main():
             "settings": str(settings),
             "backups": str(backups),
             "conf": str(conf),
+            "direct_conf": str(direct_conf),
             "bpq": str(bpq) if bpq else None,
             "fallback_bpq": str(fallback) if fallback else None,
             "live_conf": str(live_conf),
@@ -301,6 +345,8 @@ def main():
         print(f"FAIL {type(exc).__name__}: {exc}", file=sys.stderr)
         rc = 1
     finally:
+        if direct_conf is not None:
+            direct_conf.unlink(missing_ok=True)
         for path in reversed(created):
             shutil.rmtree(path, ignore_errors=True)
         remaining = [str(path) for path in created if path.exists()]

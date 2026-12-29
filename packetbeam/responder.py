@@ -11,6 +11,7 @@ Safety model:
 """
 
 from __future__ import annotations
+from . import errors
 
 import json
 import os
@@ -463,7 +464,7 @@ class Responder:
         try:
             return self._handle_frame(frame, simulated)
         except Exception as exc:  # keep the worker alive
-            return self._record(frame.get("source", ""), frame.get("info", "")[:80], "", "skipped", f"Internal error: {type(exc).__name__}.", simulated)
+            return self._record(frame.get("source", ""), frame.get("info", "")[:80], "", "skipped", errors.unexpected("The responder could not process the received packet", exc), simulated)
 
     def _handle_frame(self, frame: dict, simulated: bool) -> dict | None:
         with self.lock:
@@ -492,8 +493,10 @@ class Responder:
         try:
             raw = self.ask(messages)
         except Exception as exc:
-            detail = getattr(exc, "message", "") or type(exc).__name__
-            return self._record(source, text, "", "skipped", "The model did not answer: " + str(detail)[:160], simulated)
+            detail = errors.reason(exc) if not isinstance(exc, (ValueError,)) else str(exc)
+            if not detail or errors.is_bare(detail):
+                detail = errors.unexpected("The AI request failed", exc)
+            return self._record(source, text, "", "skipped", "The model did not answer: " + errors.redact(str(detail)[:600]), simulated)
         reply = sanitize_reply(raw)
         problem = content_problem(reply)
         if problem:
@@ -510,7 +513,7 @@ class Responder:
             if message.get("msgid"):
                 ack_frame = ax25.ui_frame(responder_call, "APDW18", hops, ax25.ack_info(source, message["msgid"]))
         except ax25.PacketError as exc:
-            return self._record(source, text, reply, "skipped", f"Could not build the reply: {exc}", simulated)
+            return self._record(source, text, reply, "skipped", errors.describe("Could not build the reply, so it was not sent", exc, "Check the responder callsign and path."), simulated)
 
         with self.lock:
             live_now = self.settings["mode"] == "live" and not simulated
@@ -535,8 +538,8 @@ class Responder:
             if ack_frame is not None:
                 self._transmit(ax25.kiss_wrap(ack_frame), port)
             self._transmit(ax25.kiss_wrap(reply_frame), port)
-        except OSError:
-            return self._record(source, text, reply, "skipped", "Could not connect to Dire Wolf's KISS port.", simulated)
+        except OSError as exc:
+            return self._record(source, text, reply, "skipped", errors.describe(f"Could not connect to Dire Wolf's KISS port 127.0.0.1:{port}", exc), simulated)
         with self.lock:
             self.station_last[base_call(source)] = now
             self.sent_times.append(now)
@@ -599,7 +602,7 @@ class Responder:
                 self._run_once()
             except Exception as exc:  # the listener thread must survive unexpected errors
                 self.connected = False
-                self.worker_note = f"Listener error: {type(exc).__name__}. Retrying."
+                self.worker_note = errors.unexpected("The responder stopped listening to Dire Wolf and will retry", exc)
                 self._stop.wait(5)
 
     def _run_once(self) -> None:
@@ -617,15 +620,17 @@ class Responder:
             return
         _, port = self.station_info()
         if not port:
-            self.worker_note = "KISS TCP is disabled in direwolf.conf."
+            self.worker_note = "The responder cannot listen because KISS TCP is disabled in direwolf.conf. Set KISSPORT to an available port such as 8001."
             self._stop.wait(10)
             return
+        problem = ""
         try:
             self._listen(port)
-        except OSError:
-            pass
+        except OSError as exc:
+            problem = ": " + errors.reason(exc)
         self.connected = False
-        self.worker_note = "Not connected to Dire Wolf. Retrying."
+        self.worker_note = (f"Not connected to Dire Wolf's KISS port 127.0.0.1:{port}{problem}. "
+                            "Retrying in 5 seconds. If this continues, check that Dire Wolf is running and that KISSPORT in direwolf.conf is correct.")
         self._stop.wait(5)
 
     def _listen(self, port: int) -> None:

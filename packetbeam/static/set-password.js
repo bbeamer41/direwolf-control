@@ -68,10 +68,10 @@
     try {
       const { status, data } = await post("/api/change-password", { current, new: next, confirm });
       if (status === 401) { window.location.replace("/"); return; }
-      if (!data.ok) { showError(data.error || "The password could not be changed."); return; }
+      if (!data.ok) { showError((data && data.error) || "PacketBeam could not change the password: the server returned HTTP " + status + " without an explanation. Reload the page, or ask an administrator to check: journalctl -u packetbeam"); return; }
       window.location.replace("/");
-    } catch {
-      showError("Could not reach PacketBeam. Try again.");
+    } catch (err) {
+      showError("Could not reach PacketBeam at " + window.location.host + " to change the password: " + ((err && err.message) || "the connection failed") + ". Check your network or Tailscale connection. The password may have changed before the connection was lost, so try signing in if the problem continues.");
     } finally {
       $("pw-save").disabled = false;
     }

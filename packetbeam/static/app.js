@@ -31,22 +31,72 @@ const HELP_PAGES = {
 };
 const $ = (id) => document.getElementById(id);
 
+function clearError(value, fallback) {
+  const text = typeof value === "string" ? value.trim() : "";
+  const bare = /^(?:.*:\s*)?(?:[A-Z][A-Za-z]*(?:Error|Exception)|Exception|error)\.?$/;
+  if (!text) return fallback;
+  if (bare.test(text)) return fallback + " (" + text.replace(/\.$/, "") + ")";
+  return text;
+}
+
+function connectionError(path, method, err) {
+  const reason = err && (err.message || err.name) ? (err.name ? err.name + ": " : "") + (err.message || "no details") : "no details";
+  let text = "Could not reach PacketBeam at " + window.location.host + " for " + method + " " + path + ": " + reason +
+    ". Check your network or Tailscale connection, and check the packetbeam service with: journalctl -u packetbeam";
+  if (method !== "GET") text += ". Check the current state before trying again, because the action may already have happened.";
+  return text;
+}
+
 async function api(path, options = {}) {
   const headers = Object.assign({ Accept: "application/json" }, options.headers || {});
   if (options.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
   if (options.method && options.method !== "GET" && state.csrf) headers["X-CSRF-Token"] = state.csrf;
-  const res = await fetch(path, Object.assign({}, options, { headers, credentials: "same-origin" }));
-  const text = await res.text();
+  const method = options.method || "GET";
+  let res, text;
+  try {
+    res = await fetch(path, Object.assign({}, options, { headers, credentials: "same-origin" }));
+    text = await res.text();
+  } catch (err) {
+    const error = connectionError(path, method, err);
+    return { ok: false, error: error, _status: 0 };
+  }
   let data = {};
-  try { data = text ? JSON.parse(text) : {}; } catch { data = { error: text || "Unexpected response." }; }
+  const fallback = "PacketBeam returned HTTP " + res.status + (res.statusText ? " " + res.statusText : "") +
+    " for " + method + " " + path + " without a readable explanation. Reload the page and check: journalctl -u packetbeam";
+  let parsed = true;
+  try { data = text ? JSON.parse(text) : {}; } catch { parsed = false; data = {}; }
+  if (!data || typeof data !== "object" || Array.isArray(data)) { parsed = false; data = {}; }
+  if (!parsed) {
+    const body = text.trim();
+    const plain = body && !body.startsWith("<") ? body.split(String.fromCharCode(10))[0].slice(0, 300) : "";
+    data = { ok: false, error: plain ? clearError(plain, fallback) + " (HTTP " + res.status + ", " + method + " " + path + ")" : fallback };
+  } else if (res.status >= 400) {
+    if (data.error !== "password_change_required") {
+      data.error = clearError(data.error, data.message ? clearError(data.message, fallback) : fallback);
+    }
+  }
   if (res.status === 401 && path !== "/api/login") showLogin();
   if (res.status === 403 && data.error === "password_change_required") {
     if (state.events) { state.events.close(); state.events = null; }
     window.location.replace("/set-password");
   }
+  if (res.status === 0) data._status = 0;
   data._status = res.status;
   return data;
 }
+// Show errors that would otherwise only appear in the browser's developer console.
+(function () {
+  function report(err) {
+    const name = err && err.name ? err.name : "Error";
+    const message = err && err.message ? err.message : (err ? String(err) : "the page did not provide details");
+    const el = document.getElementById("banner");
+    if (el) banner("The dashboard page could not finish this action: " + name + ": " + message +
+      ". Reload the page to check the current state. If this continues, check: journalctl -u packetbeam", "bad");
+  }
+  window.addEventListener("error", (event) => report(event.error || { name: "Error", message: event.message }));
+  window.addEventListener("unhandledrejection", (event) => report(event.reason));
+})();
+
 function showLogin() {
   $("login").classList.remove("hidden");
   $("app").classList.add("hidden");
@@ -83,7 +133,12 @@ function helpLine(key) {
 
 async function boot() {
   const session = await api("/api/session");
-  if (session._status === 403) return;
+  if (session.error) {
+    showLogin();
+    $("login-error").textContent = session.error;
+    $("login-error").classList.remove("hidden");
+    return;
+  }
   if (!session.authenticated) { showLogin(); return; }
   state.csrf = session.csrf;
   showApp();
@@ -269,13 +324,29 @@ async function previewForm(kind) {
   const save = document.querySelector('[data-form-save="' + kind + '"]');
   save.classList.remove("hidden");
   save.dataset.content = data.content || "";
-  banner(data.errors ? "The proposed change has errors." : "Review the diff before saving.", data.errors ? "bad" : "");
+  banner(data.errors ? "The proposed change has " + data.errors + " error" + (data.errors === 1 ? "" : "s") + " and cannot be saved yet. Correct the issues listed below, then preview it again." : "Review the diff before saving.", data.errors ? "bad" : "");
 }
 
 function connectLogs() {
   if (state.events) return;
   const log = $("log");
   state.events = new EventSource("/api/events");
+  state.events.addEventListener("stream-error", (event) => {
+    let message = "";
+    try { message = JSON.parse(event.data).error; } catch { message = ""; }
+    banner(clearError(message, "The live Dire Wolf log stopped because of an unexpected dashboard error. Check: journalctl -u packetbeam"), "bad");
+  });
+  state.events.onerror = () => {
+    if (!state.events) return;
+    const closed = state.events.readyState === 2;
+    banner(closed
+      ? "The live Dire Wolf log disconnected from PacketBeam at " + window.location.host + ". Too many dashboard tabs may be open, your session may have expired, or the server stopped. Close other tabs or reload the page."
+      : "The live Dire Wolf log lost its connection to PacketBeam at " + window.location.host + ". The browser will reconnect automatically. If it does not, check your network and: journalctl -u packetbeam", "bad");
+  };
+  state.events.addEventListener("hello", () => {
+    const el = $("banner");
+    if (el && el.textContent.startsWith("The live Dire Wolf log")) banner("");
+  });
   state.events.onmessage = (event) => {
     let data;
     try { data = JSON.parse(event.data); } catch { return; }
@@ -395,7 +466,7 @@ $("login-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const data = await api("/api/login", { method: "POST", body: JSON.stringify({ password: $("password").value }) });
   if (!data.ok) {
-    $("login-error").textContent = data.error || "Sign in failed.";
+    $("login-error").textContent = data.error || "PacketBeam did not sign you in and gave no reason (HTTP " + data._status + "). Reload the page and try again.";
     $("login-error").classList.remove("hidden");
     return;
   }
@@ -411,7 +482,11 @@ $("login-form").addEventListener("submit", async (event) => {
   if (!data.setup_complete) openWizard();
 });
 $("logout").addEventListener("click", async () => {
-  await api("/api/logout", { method: "POST", body: "{}" });
+  const data = await api("/api/logout", { method: "POST", body: "{}" });
+  if (data.error && data._status !== 401) {
+    banner("PacketBeam could not sign you out. " + data.error, "bad");
+    return;
+  }
   state.csrf = "";
   showLogin();
 });
@@ -589,14 +664,14 @@ async function aiStream(path, body, onToken, onDone, onThinking) {
       signal: controller.signal,
     });
   } catch (err) {
-    if (err.name !== "AbortError") onDone({ error: "Could not reach the dashboard." });
+    if (err.name !== "AbortError") onDone({ error: connectionError(path, "POST", err) });
     return;
   }
   if (res.status === 401) { showLogin(); return; }
   if (!res.ok) {
     let data = {};
     try { data = await res.json(); } catch { data = {}; }
-    onDone({ error: data.error || "The AI helper could not answer." });
+    onDone({ error: clearError(data && data.error, "The AI helper could not answer: PacketBeam returned HTTP " + res.status + " without an explanation. Check: journalctl -u packetbeam") });
     return;
   }
   const reader = res.body.getReader();
@@ -616,7 +691,7 @@ async function aiStream(path, body, onToken, onDone, onThinking) {
     if (name === "token") onToken(payload.text || "");
     if (name === "thinking" && onThinking) onThinking(payload.text || "");
     if (name === "done") { finished = true; onDone(payload); }
-    if (name === "error") { finished = true; onDone({ error: payload.error || "The AI helper stopped." }); }
+    if (name === "error") { finished = true; onDone({ error: clearError(payload.error, "The AI helper stopped without saying why. Check Ollama and: journalctl -u packetbeam") }); }
   };
   try {
     while (true) {
@@ -631,10 +706,10 @@ async function aiStream(path, body, onToken, onDone, onThinking) {
     }
   } catch (err) {
     if (err.name === "AbortError") { onDone({ stopped: true }); return; }
-    onDone({ error: "The connection to the dashboard was lost." });
+    onDone({ error: "The connection to PacketBeam at " + window.location.host + " was lost while the AI answer was arriving: " + (err.name || "Error") + ": " + (err.message || "no details") + ". Check your network and try the question again." });
     return;
   }
-  if (!finished) onDone({ error: "The answer ended unexpectedly." });
+  if (!finished) onDone({ error: "The AI answer ended before PacketBeam sent a completion notice. The dashboard or Ollama may have stopped. Check: journalctl -u packetbeam" });
 }
 
 function fillModels(models, selected) {
@@ -713,7 +788,7 @@ $("ai-test").addEventListener("click", async () => {
   const body = { url: $("ai-url").value.trim(), model: $("ai-model").value, clear_token: $("ai-clear-token").checked };
   if ($("ai-token").value.trim()) body.token = $("ai-token").value.trim();
   const data = await api("/api/ai/test", { method: "POST", body: JSON.stringify(body) });
-  $("ai-test-result").textContent = data.message || data.error || "No answer.";
+  $("ai-test-result").textContent = data.error || data.message || "PacketBeam returned no result for the Ollama connection test. Check the Ollama address and try again.";
   if (data.models && data.models.length) fillModels(data.models, $("ai-model").value);
 });
 

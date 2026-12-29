@@ -13,6 +13,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from . import errors
+
 HELPER = "/usr/local/lib/packetbeam/pb-helper"
 UNIT = "direwolf.service"
 
@@ -31,9 +33,9 @@ def run(args: list[str], timeout: float = 8, input_text: str | None = None) -> s
             check=False,
         )
     except subprocess.TimeoutExpired:
-        return subprocess.CompletedProcess(args, 124, "", f"{Path(args[0]).name} did not finish in time.")
+        return subprocess.CompletedProcess(args, 124, "", f"{Path(args[0]).name} did not finish in time ({timeout:g} seconds). Check whether the command is still running or the service is busy, then try again.")
     except OSError as exc:
-        return subprocess.CompletedProcess(args, 127, "", f"Could not run {Path(args[0]).name}: {exc.strerror or exc}")
+        return subprocess.CompletedProcess(args, 127, "", errors.describe(f"Could not run {args[0]}", exc, "Check that the program is installed."))
 
 
 def direwolf_installed() -> bool:
@@ -78,14 +80,27 @@ def unit_state() -> dict:
     }
 
 
+def _failure(proc: subprocess.CompletedProcess, action: str) -> str:
+    """Describe a failed system command using only its error output."""
+    detail = (proc.stderr or "").strip()
+    if not detail or errors.is_bare(detail):
+        suffix = f" ({detail})" if detail else ""
+        detail = (f"The command exited with code {proc.returncode} without explaining why{suffix}. "
+                  f"{errors.LOG_HINT}")
+        return f"{action}: {detail}"
+    return errors.redact(detail)
+
+
 def service_action(action: str) -> tuple[bool, str]:
     """Start, stop, or restart only the Dire Wolf service through the allowed sudo rules."""
     if action not in {"start", "stop", "restart"}:
         return False, "Unknown action."
     proc = run(["sudo", "-n", "/usr/bin/systemctl", action, UNIT], timeout=30)
     if proc.returncode != 0:
-        detail = (proc.stderr or proc.stdout or "systemctl failed").strip()
-        return False, detail
+        detail = (proc.stderr or proc.stdout or "").strip()
+        if not detail:
+            detail = f"systemctl {action} {UNIT} exited with code {proc.returncode} without an error message."
+        return False, errors.redact(f"Could not {action} Dire Wolf ({UNIT}): {detail}")
     return True, f"Dire Wolf {action} requested."
 
 
@@ -98,7 +113,7 @@ def read_conf() -> tuple[bool, str, str]:
     """Return (exists, text, error)."""
     proc = helper("read-conf")
     if proc.returncode != 0:
-        return False, "", (proc.stderr or proc.stdout or "Could not read the configuration.").strip()
+        return False, "", _failure(proc, "Could not read the Dire Wolf configuration")
     text = proc.stdout
     if text.startswith("MISSING\n"):
         return False, "", ""
@@ -114,7 +129,7 @@ def write_conf(text: str) -> tuple[bool, str]:
     """
     proc = helper("write-conf", input_text=text, timeout=20)
     if proc.returncode != 0:
-        return False, (proc.stderr or proc.stdout or "Could not save the configuration.").strip()
+        return False, _failure(proc, "Could not save the Dire Wolf configuration")
     return True, proc.stdout.strip()
 
 
@@ -129,10 +144,10 @@ def list_backups() -> list[str]:
 def read_backup(name: str) -> tuple[bool, str]:
     """Read a backup after checking that its name matches the helper's naming scheme."""
     if not re.fullmatch(r"direwolf\.conf\.[0-9]{8}-[0-9]{6}(?:-[0-9]{1,3})?", name):
-        return False, "Invalid backup name."
+        return False, "The backup name is not valid. Choose a direwolf.conf backup from the list in the dashboard."
     proc = run(["sudo", "-n", HELPER, "read-backup", name], timeout=10)
     if proc.returncode != 0:
-        return False, (proc.stderr or "Could not read backup.").strip()
+        return False, _failure(proc, f"Could not read the backup {name}")
     return True, proc.stdout
 
 
@@ -376,7 +391,10 @@ def linbpq_service_action(action: str) -> tuple[bool, str]:
         return False, "Unknown action."
     proc = run(["sudo", "-n", "/usr/bin/systemctl", action, LINBPQ_UNIT], timeout=30)
     if proc.returncode != 0:
-        return False, (proc.stderr or proc.stdout or "systemctl failed").strip()
+        detail = (proc.stderr or proc.stdout or "").strip()
+        if not detail:
+            detail = f"systemctl {action} {LINBPQ_UNIT} exited with code {proc.returncode} without an error message."
+        return False, errors.redact(f"Could not {action} LinBPQ ({LINBPQ_UNIT}): {detail}")
     return True, f"LinBPQ {action} requested."
 
 
@@ -384,20 +402,20 @@ def read_bpq() -> tuple[str, str, str]:
     """Return (source, text, error). Source is live, proposed, or missing."""
     proc = helper("read-bpq")
     if proc.returncode != 0:
-        return "missing", "", (proc.stderr or proc.stdout or "Could not read the LinBPQ configuration.").strip()
+        return "missing", "", _failure(proc, "Could not read the LinBPQ configuration /opt/linbpq/bpq32.cfg")
     label, _, rest = proc.stdout.partition("\n")
     if label == "MISSING":
         return "missing", "", ""
     if label in {"LIVE", "PROPOSED"}:
         return label.lower(), rest, ""
-    return "missing", "", "Unexpected helper response."
+    return "missing", "", f"Could not read /opt/linbpq/bpq32.cfg: the PacketBeam helper {HELPER} returned an unrecognized response. Reinstall PacketBeam to make sure the dashboard and helper are the same version."
 
 
 def write_bpq(text: str) -> tuple[bool, str]:
     """Save the LinBPQ configuration through the root helper, which creates a backup first."""
     proc = helper("write-bpq", input_text=text, timeout=20)
     if proc.returncode != 0:
-        return False, (proc.stderr or proc.stdout or "Could not save the LinBPQ configuration.").strip()
+        return False, _failure(proc, "Could not save the LinBPQ configuration /opt/linbpq/bpq32.cfg")
     return True, proc.stdout.strip()
 
 

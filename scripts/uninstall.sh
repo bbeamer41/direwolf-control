@@ -6,6 +6,8 @@
 # are kept unless --purge is passed.
 set -euo pipefail
 
+trap 'echo "PacketBeam removal stopped at scripts/uninstall.sh line $LINENO. See the error above for the reason, fix it, and run sudo ./scripts/uninstall.sh again." >&2' ERR
+
 PURGE=0
 PURGE_RADIO=0
 for arg in "$@"; do
@@ -23,14 +25,14 @@ for arg in "$@"; do
       exit 0
       ;;
     *)
-      echo "Unknown option: $arg" >&2
+      echo "Unknown uninstall option: $arg. Run scripts/uninstall.sh --help to see the available options." >&2
       exit 2
       ;;
   esac
 done
 
 if [ "$(id -u)" -ne 0 ]; then
-  echo "Please run this script as root: sudo ./scripts/uninstall.sh" >&2
+  echo "Cannot remove PacketBeam: this command is not running as root, so it cannot remove the system service and its files. Run: sudo ./scripts/uninstall.sh" >&2
   exit 1
 fi
 

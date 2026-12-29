@@ -232,7 +232,7 @@ class ProtectedDirectoryTests(unittest.TestCase):
             index = args.index("/usr/bin/python3")
             command = list(args[index:])
             self.assertEqual(command[-5], str(self.conf))
-            self.assertIn("--property=ProtectSystem=full", args)
+            self.assertIn("--property=ProtectSystem=strict", args)
             self.assertIn("--property=ReadWritePaths=" + str(self.etc), args)
             command[-3] = str(os.getuid())
             command[-2] = str(os.getgid())

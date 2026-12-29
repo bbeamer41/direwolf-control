@@ -3,8 +3,20 @@
 # This script does not start Dire Wolf and does not transmit.
 set -euo pipefail
 
+# Explain unexpected command failures. The failed command prints the underlying reason above this message.
+install_failed() {
+  local rc="$1" line="$2"
+  {
+    echo "PacketBeam installation stopped with exit code ${rc} at install.sh line ${line}. See the error above for the reason."
+    echo "Fix that error (for example, missing permissions, a full disk, or a missing program) and run sudo ./install.sh again."
+    echo "Dashboard settings are stored in ${ETC:-/etc/packetbeam}. Check the dashboard with: journalctl -u packetbeam"
+  } >&2
+  exit "$rc"
+}
+trap 'install_failed "$?" "$LINENO"' ERR
+
 if [ "$(id -u)" -ne 0 ]; then
-  echo "Please run this installer as root: sudo ./install.sh" >&2
+  echo "Cannot install PacketBeam: this command is not running as root. The installer needs to create system users and files in /opt, /etc and /usr/local. Please run this installer as root: sudo ./install.sh" >&2
   exit 1
 fi
 
@@ -90,7 +102,7 @@ while [ "$#" -gt 0 ]; do
       exit 0
       ;;
     *)
-      echo "Unknown option: $1" >&2
+      echo "Unknown installer option: $1. Use one of the options below." >&2
       usage >&2
       exit 2
       ;;
@@ -135,7 +147,7 @@ old_present() {
 move_tree() {
   local src="$1" dest="$2" label="$3"
   if [ -L "$src" ]; then
-    echo "Refusing to migrate $label because $src is a symbolic link." >&2
+    echo "Refusing to migrate $label because $src is a symbolic link. Replace the link with the actual directory, then run the installer again." >&2
     exit 1
   fi
   if [ ! -e "$src" ]; then
@@ -176,7 +188,8 @@ dashboard_owns_port() {
 
 if port_in_use "$PORT"; then
   if ! dashboard_owns_port packetbeam.service "$PORT" && ! dashboard_owns_port direwolf-control.service "$PORT"; then
-    echo "Port ${PORT} is already in use. Stop that program or choose another port with --port." >&2
+    owner="$(ss -ltnp 2>/dev/null | awk -v port="$PORT" '$4 ~ (":" port "$") {print $6}' | head -n 1 || true)"
+    echo "Cannot start PacketBeam. Port ${PORT} is already in use by ${owner:-another program}. Stop that program or choose another port with --port." >&2
     exit 1
   fi
 fi
@@ -366,7 +379,7 @@ install_direwolf() {
     return 0
   fi
   if ! command -v apt-get >/dev/null 2>&1; then
-    DW_STATE="not installed: apt-get was not found. Install Dire Wolf yourself."
+    DW_STATE="not installed: apt-get was not found on this system. PacketBeam installs Dire Wolf automatically only on Ubuntu and Debian. Install Dire Wolf yourself."
     return 0
   fi
 
@@ -389,7 +402,7 @@ install_direwolf() {
   fi
   if [ "$policy_created" -eq 1 ]; then rm -f "$policy"; fi
   if ! command -v direwolf >/dev/null 2>&1 && [ ! -x "${PREFIX}/usr/bin/direwolf" ]; then
-    DW_STATE="not installed: apt-get could not install the direwolf package."
+    DW_STATE="not installed: apt-get could not install the direwolf package (exit code ${apt_rc}). Read the apt output above, check the internet connection, and retry with: sudo apt install direwolf"
     return 0
   fi
   record_radio_install direwolf
@@ -435,14 +448,15 @@ linbpq_pinned_sha256() {
 }
 
 download_checked() {
-  local url="$1" dest="$2" want="$3" got
-  if ! curl -fsSL --retry 2 -o "$dest" "$url"; then
-    echo "Could not download $url" >&2
+  local url="$1" dest="$2" want="$3" got rc=0
+  curl -fsSL --retry 2 -o "$dest" "$url" || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "Could not download $url: curl failed with exit code ${rc} (see the curl message above). Check the internet connection and try again." >&2
     return 1
   fi
   got="$(sha256sum "$dest" | awk '{print $1}')"
   if [ "$got" != "$want" ]; then
-    echo "Checksum mismatch for $url" >&2
+    echo "Checksum mismatch for $url: the downloaded file was discarded and not installed. The download may be incomplete, or the author may have published a different file. Check for a newer PacketBeam release." >&2
     echo "  expected $want" >&2
     echo "  got      $got" >&2
     return 1
@@ -464,7 +478,7 @@ install_linbpq() {
     return 0
   fi
   if [ -L "$dir" ]; then
-    BPQ_STATE="not installed: $dir is a symbolic link."
+    BPQ_STATE="not installed: $dir is a symbolic link, and PacketBeam does not install through symbolic links. Replace it with a regular directory or install LinBPQ yourself."
     return 0
   fi
 
@@ -473,7 +487,7 @@ install_linbpq() {
   if [ -n "$LINBPQ_SHA256" ]; then
     sha="$LINBPQ_SHA256"
     if [ -z "$name" ]; then
-      BPQ_STATE="not installed: unknown architecture $(uname -m)."
+      BPQ_STATE="not installed: unknown architecture $(uname -m). PacketBeam supports x86_64, i386, aarch64 and ARM builds of LinBPQ."
       return 0
     fi
   else
@@ -489,7 +503,7 @@ install_linbpq() {
     fi
   fi
   if ! command -v curl >/dev/null 2>&1 || ! command -v unzip >/dev/null 2>&1; then
-    BPQ_STATE="not installed: curl and unzip are required."
+    BPQ_STATE="not installed: curl and unzip are required to download and unpack LinBPQ. Install them with sudo apt install curl unzip, then run the installer again."
     return 0
   fi
 
@@ -498,7 +512,7 @@ install_linbpq() {
   echo "Downloading LinBPQ ($name)..."
   if ! download_checked "$base/$name" "$tmp/linbpq" "$sha"; then
     rm -rf "$tmp"
-    BPQ_STATE="not installed: the LinBPQ download failed or did not match its checksum."
+    BPQ_STATE="not installed: the LinBPQ download from $base/$name failed or did not match its checksum. See the error above. Run the installer again to retry."
     return 0
   fi
   local html_sha="${PACKETBEAM_HTML_SHA256:-773f997fe3255098aed7518d53d94f62a1a7354e7485dbf25bcfb36982224e2b}"
@@ -507,7 +521,7 @@ install_linbpq() {
   if [ "$have_html" -eq 0 ]; then
     if download_checked "$base/HTMLPages.zip" "$tmp/HTMLPages.zip" "$html_sha"; then
       mkdir -p "$tmp/HTML"
-      unzip -q -o "$tmp/HTMLPages.zip" -d "$tmp/HTML" || echo "Could not unpack the LinBPQ web pages."
+      unzip -q -o "$tmp/HTMLPages.zip" -d "$tmp/HTML" || echo "Could not unpack the LinBPQ web pages from HTMLPages.zip into $tmp/HTML (see the unzip error above). LinBPQ itself will still be installed." >&2
     else
       echo "The LinBPQ web pages were not installed. LinBPQ itself can still run."
     fi
@@ -555,7 +569,11 @@ install_linbpq() {
 
 systemctl daemon-reload
 systemctl enable packetbeam.service
-systemctl restart packetbeam.service
+if ! systemctl restart packetbeam.service; then
+  restart_rc=$?
+  echo "Could not restart packetbeam.service (systemctl exit code $restart_rc). Check port $PORT with ss -ltnp and read the log: journalctl -u packetbeam -n 50" >&2
+  exit "$restart_rc"
+fi
 systemctl --no-pager --full status packetbeam.service || true
 
 if [ -n "$PREFIX" ] && [ "${PACKETBEAM_TEST_RADIO:-}" != "1" ]; then
