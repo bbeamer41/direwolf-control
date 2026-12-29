@@ -1,5 +1,34 @@
+/* Direwolf Control browser interface: dashboard pages, configuration editor, and setup wizard. */
 const state = { csrf: "", status: null, events: null, wizard: 0, forms: null, help: {}, wizCall: "", wizModem: "1200", wizAudio: "", wizPtt: "", wizContent: "" };
 const GUIDE = "https://github.com/wb2osz/direwolf/blob/master/doc/User-Guide.pdf";
+// Documentation opens only when the user follows a link.
+const DOCS = "https://github.com/bbeamer41/direwolf-control/blob/main/";
+const HELP_PAGES = {
+  ADEVICE: "docs/hardware-digirig.md#sound-card",
+  PTT: "docs/hardware-digirig.md#ptt-options",
+  ACHANNELS: "docs/configuration.md#achannels",
+  CHANNEL: "docs/configuration.md#channel",
+  MYCALL: "docs/configuration.md#mycall",
+  MODEM: "docs/configuration.md#modem",
+  TXDELAY: "docs/configuration.md#txdelay",
+  TXTAIL: "docs/configuration.md#txtail",
+  KISSPORT: "docs/configuration.md#kissport",
+  AGWPORT: "docs/configuration.md#agwport",
+  PBEACON: "docs/configuration.md#pbeacon",
+  OBEACON: "docs/configuration.md#obeacon",
+  TBEACON: "docs/configuration.md#tbeacon",
+  CBEACON: "docs/configuration.md#cbeacon",
+  IBEACON: "docs/configuration.md#ibeacon",
+  DIGIPEAT: "docs/beacons-digipeater-igate.md#digipeaters",
+  FILTER: "docs/beacons-digipeater-igate.md#filters",
+  IGSERVER: "docs/configuration.md#igserver",
+  IGLOGIN: "docs/configuration.md#iglogin",
+  IGTXVIA: "docs/configuration.md#igtxvia",
+  IGFILTER: "docs/configuration.md#igfilter",
+  IGTXLIMIT: "docs/configuration.md#igtxlimit",
+  LOGDIR: "docs/configuration.md#logdir",
+  GPSD: "docs/configuration.md#gpsd",
+};
 const $ = (id) => document.getElementById(id);
 
 async function api(path, options = {}) {
@@ -44,7 +73,8 @@ function escapeHtml(value) {
 function helpLine(key) {
   const text = state.help[key] || "";
   if (!text) return "";
-  return '<p class="help">' + escapeHtml(text) + ' <a href="' + GUIDE + '" target="_blank" rel="noreferrer">User Guide</a></p>';
+  const page = HELP_PAGES[key] || "docs/configuration.md";
+  return '<p class="help">' + escapeHtml(text) + ' <a href="' + escapeHtml(DOCS + page) + '" target="_blank" rel="noopener noreferrer">Learn more</a> · <a href="' + GUIDE + '" target="_blank" rel="noreferrer">Dire Wolf User Guide</a></p>';
 }
 
 async function boot() {
@@ -234,8 +264,8 @@ function renderWizard() {
       + '<label>New password (at least 12 characters)</label><input id="wiz-new" type="password">'
       + '<p class="help">The initial password is stored only on this machine, in a root-only file. It is never placed in the project repository.</p>';
   } else if (state.wizard === 1) {
-    body.innerHTML = "<p>Set the station callsign. Use your call, and an SSID if you want one, such as K5LEB-7.</p>"
-      + '<label>MYCALL</label><input id="wiz-call" placeholder="K5LEB" value="' + escapeHtml(state.wizCall) + '">'
+    body.innerHTML = "<p>Set the station callsign. Use your call, and an SSID if you want one, such as N0CALL-7.</p>"
+      + '<label>MYCALL</label><input id="wiz-call" placeholder="N0CALL" value="' + escapeHtml(state.wizCall) + '">'
       + helpLine("MYCALL")
       + '<label>Modem</label><select id="wiz-modem"><option value="1200">1200 baud APRS (default)</option><option value="9600">9600 baud</option><option value="300">300 baud HF</option></select>'
       + helpLine("MODEM");
