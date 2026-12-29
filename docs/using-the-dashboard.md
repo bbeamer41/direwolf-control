@@ -108,6 +108,8 @@ Read [Beacons, digipeaters, and iGates](beacons-digipeater-igate.md) before enab
 
 ## Send
 
+The dashboard refuses to send messages or packets, including test frames from the **On-air test** page, when `MYCALL` in `direwolf.conf` is missing, empty, or the placeholder `N0CALL` (with or without an SSID, such as `N0CALL-7`). This applies to every channel. It also refuses a packet whose own source callsign is a placeholder. Set `MYCALL` to your own callsign first. This check covers packets sent by the dashboard; check your callsign too before starting Dire Wolf or LinBPQ with beacons, digipeating, or other automatic transmissions enabled.
+
 The **Send** page transmits a packet over the radio. The radio must be connected, licensed for use, and on the right frequency.
 
 1. Start Dire Wolf from **Status**. The Send button stays disabled while Dire Wolf is stopped.
@@ -145,7 +147,7 @@ A decoded packet may look like this:
 
 ~~~text
 N0CALL-9 audio level = 48(12/9)   _|||__
-[0.3] N0CALL-9>APRS,WIDE1-1:!3312.89N/09707.99W>Mobile
+[0.3] N0CALL-9>APRS,WIDE1-1:!0000.00N/00000.00W>Mobile
 ~~~
 
 The second line is the packet itself. `[0.3]` identifies the radio channel and decoder.

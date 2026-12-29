@@ -95,7 +95,7 @@ def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 
 class Handler(BaseHTTPRequestHandler):
     """Handle browser and API requests for one connection."""
-    server_version = "DirewolfControl/0.4.0"
+    server_version = "DirewolfControl/0.4.1"
     sys_version = ""
     timeout = 30
 
@@ -617,6 +617,12 @@ class Handler(BaseHTTPRequestHandler):
             payload = ax25.kiss_wrap(frame, int(data.get("channel", 0) or 0))
         except (ax25.PacketError, ValueError) as exc:
             self._json({"error": str(exc)}, 400)
+            return
+        problem = conf.transmit_call_problem(current if exists else "")
+        if not problem and conf.is_placeholder_call(source):
+            problem = "The packet's source callsign is empty or the placeholder N0CALL. Use your own callsign."
+        if problem:
+            self._json({"error": problem + " Nothing was sent."}, 409)
             return
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
@@ -1188,6 +1194,10 @@ def get_responder():
                 station_identity,
                 lambda: bool(system.unit_state().get("running")),
             )
+            def station_problem() -> str:
+                exists, text, err = system.read_conf()
+                return conf.transmit_call_problem(text if exists and not err else "")
+            _responder.station_problem = station_problem
             if not os.environ.get("DIREWOLF_CONTROL_NO_WORKER"):
                 _responder.start()
         return _responder
@@ -1259,7 +1269,7 @@ def onair_test_payload() -> dict:
     exists, dw_text, dw_err = system.read_conf()
     directives = conf.active_directives(dw_text) if exists and not dw_err else {}
     mycall = directives.get("MYCALL", [{}])[0].get("args", [""])[0] if directives.get("MYCALL") else ""
-    mycall_ready = bool(mycall and mycall.upper().split("-")[0] != "N0CALL")
+    mycall_ready = not conf.transmit_call_problem(dw_text if exists and not dw_err else "")
     ptt_lines = [item["raw"] for item in directives.get("PTT", [])]
     adevice_lines = [item["raw"] for item in directives.get("ADEVICE", [])]
     kiss_port = conf.kiss_port(dw_text) if exists and not dw_err else 0

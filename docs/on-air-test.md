@@ -2,6 +2,8 @@
 
 Before putting a newly configured packet station on the air, work through the **On-air test** page in the dashboard with the licensed control operator at the radio.
 
+The server also refuses to send the test frame when `MYCALL` is missing, empty, or `N0CALL` (with or without an SSID).
+
 Nothing on this page transmits automatically or changes your configuration. Every transmit action requires your explicit confirmation and an active `PTT` line in `/etc/direwolf.conf`.
 
 ## Pre-flight checks

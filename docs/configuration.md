@@ -84,6 +84,8 @@ CHANNEL 0
 
 ### MYCALL
 
+The dashboard refuses to send messages or packets, including test frames from the **On-air test** page, when `MYCALL` in `direwolf.conf` is missing, empty, or the placeholder `N0CALL` (with or without an SSID, such as `N0CALL-7`). This applies to every channel. It also refuses a packet whose own source callsign is a placeholder. Set `MYCALL` to your own callsign first. This check covers packets sent by the dashboard; check your callsign too before starting Dire Wolf or LinBPQ with beacons, digipeating, or other automatic transmissions enabled.
+
 Your station's callsign. Use up to six letters and digits, and optionally a hyphen and an SSID from 0 to 15. An **SSID** distinguishes several stations that share one callsign.
 
 ~~~text

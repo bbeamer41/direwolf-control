@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1 - 2026-12-29
+
+- Replaced personal callsigns and other station-specific details in the repository, including tests and examples, with generic placeholders such as `N0CALL`. A test now fails if the personal callsign is added back to the tracked files.
+- The dashboard now refuses to send a packet or message, enable the on-air responder in Live mode, or send a responder reply or on-air test frame when `MYCALL` is missing, empty, or the placeholder `N0CALL` (including SSIDs such as `N0CALL-7`).
+
 ## 0.4.0 - 2026-12-29
 
 - Added a **BBS & Links** page with read-only node and BBS status: LinBPQ service state, KISS link status to Dire Wolf, stored BBS message count, AXIP link summary, stations heard and recent AX.25 connects/disconnects from Dire Wolf logs, LinBPQ MHEARD and recent BBS log lines, a tailored "how to connect to your BBS" guide, and LAN/Tailscale sysop links to LinBPQ's web UI and telnet port.
@@ -53,7 +58,7 @@
 - Extended the root helper and the narrow sudo rules so the dashboard can manage linbpq.service and save bpq32.cfg after a validated diff, with a backup first.
 - Added health checks for LinBPQ installed, the Dire Wolf KISS port, the LinBPQ KISS connection, and LinBPQ port conflicts.
 - Added the BBS station guide.
-- Roadmap: v1.0 is gated on a working, secured station on radiopi5, and patch releases are allowed between milestones.
+- Roadmap: v1.0 is gated on a working, secured station on the Raspberry Pi, and patch releases are allowed between milestones.
 - The bpq32.cfg editor and the setup wizard check that the node alias is at most 6 characters, and the editor warns about port descriptions longer than 30 characters.
 - The setup wizard generates shorter radio port descriptions and lets you choose whether to publish the locator on the public BPQ node map. By default it writes LOCATOR=NONE.
 - The installer restricts LinBPQ's mail and log directories to 0750, owned by linbpq. Added an example LinBPQ service unit that prepares those directories.

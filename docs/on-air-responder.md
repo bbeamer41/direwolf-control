@@ -19,6 +19,8 @@ If the model fails, times out, or writes something the content check rejects, th
 
 ## Modes
 
+Live mode cannot be enabled when `MYCALL` is missing, empty, or the placeholder `N0CALL`, or when the responder's own callsign is a placeholder. The responder checks again immediately before each transmission. Dry-run still works with a placeholder callsign.
+
 | Mode | Listens | Asks the model | Transmits |
 | --- | --- | --- | --- |
 | **Off** (default) | No | No | No |
@@ -46,7 +48,7 @@ If the dashboard restarts while Live is on, the responder comes back in **Dry-ru
 | Maximum replies per hour | 10 | After this many replies in an hour, more messages are skipped. |
 | Allowlist | empty | If set, only these callsigns are answered. A callsign without an SSID matches all of its SSIDs. |
 | Blocklist | empty | These callsigns are never answered. |
-| About this station | empty | Up to 300 characters that the model may use, for example "Home station in Denton, Texas." Do not put passwords, passcodes, or private details here. |
+| About this station | empty | Up to 300 characters that the model may use, for example "Home station in your town." Do not put passwords, passcodes, or private details here. |
 
 The model and Ollama address come from the AI helper settings. The AI helper does not have to be turned on for the responder, but a model must be selected. The responder always turns thinking off, even if **Thinking** is on for the dashboard chat, and removes any reasoning from replies before sending them. See [Thinking models](ai-assistant.md#thinking-models).
 
