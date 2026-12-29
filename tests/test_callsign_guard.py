@@ -131,7 +131,7 @@ class TransmitGuardTests(unittest.TestCase):
             conn.assert_not_called()
 
     def test_send_allows_configured_callsign(self):
-        status, body, count = self.send_with("MYCALL N1TEST\n", "N1TEST>APDW18:hello")
+        status, body, count = self.send_with("MYCALL N1TEST\nPTT /dev/ttyUSB0 RTS\n", "N1TEST>APDW18:hello")
         self.assertEqual(status, 200, body)
         self.assertEqual(count, 1)
 

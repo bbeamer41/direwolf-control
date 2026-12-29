@@ -83,6 +83,7 @@ function helpLine(key) {
 
 async function boot() {
   const session = await api("/api/session");
+  if (session._status === 403) return;
   if (!session.authenticated) { showLogin(); return; }
   state.csrf = session.csrf;
   showApp();
