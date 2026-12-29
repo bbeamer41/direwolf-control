@@ -13,7 +13,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-HELPER = "/usr/local/lib/direwolf-control/dwctl-helper"
+HELPER = "/usr/local/lib/packetbeam/pb-helper"
 UNIT = "direwolf.service"
 
 

@@ -18,8 +18,8 @@ You are already signed in. You can either:
 The password is changed as soon as you move on from this step. If you did change it, the dashboard signs out every session, and the next steps will ask you to sign in again. The simplest approach is to change the password from the command line before starting the wizard:
 
 ```bash
-sudo direwolf-control set-password
-sudo systemctl restart direwolf-control
+sudo packetbeam set-password
+sudo systemctl restart packetbeam
 ```
 
 This restarts only the dashboard, not Dire Wolf.

@@ -145,7 +145,7 @@ def _open(target: dict, method: str, api_path: str, body: dict | None, token: st
     """Open a connection to the pinned address. Returns (connection, response)."""
     cls = _PinnedHTTPS if target["scheme"] == "https" else _PinnedHTTP
     conn = cls(target["host"], target["port"], target["ip"], timeout)
-    headers = {"Accept": "application/json", "User-Agent": "DirewolfControl"}
+    headers = {"Accept": "application/json", "User-Agent": "PacketBeam"}
     data = None
     if body is not None:
         data = json.dumps(body).encode("utf-8")
@@ -703,7 +703,7 @@ class RequestLimiter:
 
 # ---------------------------------------------------------------- context and prompts
 
-SYSTEM_PROMPT = """You are the AI helper inside Direwolf Control, a web dashboard for Dire Wolf, a software TNC (a program that sends and receives packet radio data through a radio's sound).
+SYSTEM_PROMPT = """You are the AI helper inside PacketBeam, a web dashboard for Dire Wolf, a software TNC (a program that sends and receives packet radio data through a radio's sound).
 
 Your reader is often new to ham radio and packet radio. Use plain, friendly language and short sentences. Explain jargon such as TNC, APRS, PTT, digipeater, iGate, KISS, and SSID the first time you use it.
 

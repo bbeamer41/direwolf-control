@@ -1,8 +1,8 @@
 import unittest
 
-from direwolf_control import ax25, conf
-from direwolf_control.auth import hash_password, verify_password
-from direwolf_control.server import client_allowed, classify_log, restore_masked_passcode
+from packetbeam import ax25, conf
+from packetbeam.auth import hash_password, verify_password
+from packetbeam.server import client_allowed, classify_log, restore_masked_passcode
 
 
 class ConfTests(unittest.TestCase):

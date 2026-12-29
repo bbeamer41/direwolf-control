@@ -1,5 +1,5 @@
 [Unit]
-Description=Direwolf Control web dashboard
+Description=PacketBeam web dashboard
 After=network.target
 
 [Service]
@@ -7,10 +7,10 @@ Type=simple
 User=direwolfctl
 Group=direwolfctl
 SupplementaryGroups=systemd-journal audio
-EnvironmentFile=/etc/direwolf-control/control.env
-Environment=PYTHONPATH=/opt/direwolf-control
-WorkingDirectory=/opt/direwolf-control
-ExecStart=/usr/bin/python3 -m direwolf_control serve
+EnvironmentFile=/etc/packetbeam/control.env
+Environment=PYTHONPATH=/opt/packetbeam
+WorkingDirectory=/opt/packetbeam
+ExecStart=/usr/bin/python3 -m packetbeam serve
 Restart=on-failure
 RestartSec=2
 

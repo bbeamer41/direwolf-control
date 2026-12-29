@@ -1,12 +1,35 @@
 # Upgrading
 
+
+## Rename from Direwolf Control
+
+Version 0.4.3 renames Direwolf Control to PacketBeam. Install it the same way as any other upgrade:
+
+~~~bash
+git pull
+sudo ./install.sh
+~~~
+
+If the old installation is present, the installer:
+
+1. Stops and disables `direwolf-control.service`.
+2. Moves `/etc/direwolf-control` to `/etc/packetbeam` and `/var/lib/direwolf-control` to `/var/lib/packetbeam`, keeping ownership and permissions, including the password hash.
+3. Installs `packetbeam.service`, `/usr/local/bin/packetbeam`, and `/usr/local/lib/packetbeam/pb-helper`.
+4. Leaves `/usr/local/bin/direwolf-control` as a symlink to `packetbeam` for one release.
+5. Replaces the sudoers file for the `direwolfctl` account and checks it with `visudo`.
+6. Removes the old unit file and the old program files, then starts `packetbeam.service`.
+
+The `direwolfctl` account is not renamed. Dire Wolf and LinBPQ are not started, stopped, or restarted. Running the installer again is safe.
+
+To choose a port, run `sudo ./install.sh --port 8766`. Without `--port`, an upgrade keeps the port already saved in `control.env`. The port conflict check and the address printed at the end use that port.
+
 ## Upgrade the dashboard
 
 The installer can be run again safely. It keeps your existing password and does not start, stop, or restart Dire Wolf.
 
 1. In your copy of the repository, download the new version:
    ~~~bash
-   cd direwolf-control
+   cd packetbeam
    git pull
    ~~~
 2. Read [CHANGELOG.md](../CHANGELOG.md) to see what changed.
@@ -20,7 +43,7 @@ You should see:
 ~~~text
 Keeping the existing dashboard password.
 ...
-Direwolf Control is installed.
+PacketBeam is installed.
 ...
 This installer did not start Dire Wolf.
 ~~~

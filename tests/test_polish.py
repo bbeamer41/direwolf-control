@@ -9,10 +9,10 @@ from pathlib import Path
 from unittest import mock
 from urllib import error, request
 
-from direwolf_control import bbs, responder, server, system
-from direwolf_control.auth import hash_password
+from packetbeam import bbs, responder, server, system
+from packetbeam.auth import hash_password
 
-HELPER = Path(__file__).resolve().parents[1] / "deploy" / "dwctl-helper"
+HELPER = Path(__file__).resolve().parents[1] / "deploy" / "pb-helper"
 
 
 def load_helper(tmpdir: Path):

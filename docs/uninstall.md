@@ -10,14 +10,14 @@ You can run the uninstall script from the repository:
 sudo ./scripts/uninstall.sh
 ~~~
 
-Pass `--purge` to also remove `/etc/direwolf-control` and `/var/lib/direwolf-control`. Or run the commands by hand:
+Pass `--purge` to also remove `/etc/packetbeam` and `/var/lib/packetbeam`. Or run the commands by hand:
 
 ~~~bash
-sudo systemctl disable --now direwolf-control.service
-sudo rm -f /etc/systemd/system/direwolf-control.service
+sudo systemctl disable --now packetbeam.service
+sudo rm -f /etc/systemd/system/packetbeam.service
 sudo rm -f /etc/sudoers.d/direwolfctl
-sudo rm -f /usr/local/bin/direwolf-control
-sudo rm -rf /opt/direwolf-control /usr/local/lib/direwolf-control
+sudo rm -f /usr/local/bin/packetbeam
+sudo rm -rf /opt/packetbeam /usr/local/lib/packetbeam
 sudo systemctl daemon-reload
 ~~~
 
@@ -33,13 +33,13 @@ The steps above leave these directories in place:
 
 | Directory | Contents |
 | --- | --- |
-| `/etc/direwolf-control` | The dashboard password hash and settings, and possibly the initial password. |
-| `/var/lib/direwolf-control` | Configuration backups, the setup-complete marker, and the AI helper settings and optional token, and the on-air responder settings. |
+| `/etc/packetbeam` | The dashboard password hash and settings, and possibly the initial password. |
+| `/var/lib/packetbeam` | Configuration backups, the setup-complete marker, and the AI helper settings and optional token, and the on-air responder settings. |
 
 Keep them if you might reinstall the dashboard. To delete them permanently:
 
 ~~~bash
-sudo rm -rf /etc/direwolf-control /var/lib/direwolf-control
+sudo rm -rf /etc/packetbeam /var/lib/packetbeam
 ~~~
 
 The backed-up configuration files may contain your APRS-IS passcode.

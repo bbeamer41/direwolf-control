@@ -113,4 +113,4 @@ The **Health check** page has an **On-air responder** item. It reports Off, Dry-
 
 ## Where settings are stored
 
-Responder settings are stored in `/var/lib/direwolf-control/responder.json`. The file contains no secrets.
+Responder settings are stored in `/var/lib/packetbeam/responder.json`. The file contains no secrets.

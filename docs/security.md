@@ -1,6 +1,6 @@
 # Security
 
-Direwolf Control can start a radio transmitter and edit the settings that control it. Treat access to the dashboard as access to the radio.
+PacketBeam can start a radio transmitter and edit the settings that control it. Treat access to the dashboard as access to the radio.
 
 ## What the dashboard protects against
 
@@ -36,15 +36,15 @@ Note that Dire Wolf's own KISS and AGW ports, 8001 and 8000, do not require the 
 ## Passwords
 
 - The installer generates a random initial password on the computer.
-- It stores only a **hash** in `/etc/direwolf-control/control.env`. A hash is a one-way result calculated from the password. The dashboard uses PBKDF2-SHA256 with 310,000 iterations and a random salt.
-- The initial plain-text password is written to `/etc/direwolf-control/initial-password`, so you can sign in the first time.
+- It stores only a **hash** in `/etc/packetbeam/control.env`. A hash is a one-way result calculated from the password. The dashboard uses PBKDF2-SHA256 with 310,000 iterations and a random salt.
+- The initial plain-text password is written to `/etc/packetbeam/initial-password`, so you can sign in the first time.
 - Both files are owned by root and have mode `0600`, which means only root can read or write them.
 - New passwords must be at least 12 characters.
 
 After saving the initial password in your password manager, you can remove the initial plain-text file:
 
 ~~~bash
-sudo rm /etc/direwolf-control/initial-password
+sudo rm /etc/packetbeam/initial-password
 ~~~
 
 Changing the password does not automatically delete the initial password file. Delete it yourself once you no longer need it.
@@ -54,8 +54,8 @@ Changing the password does not automatically delete the initial password file. D
 To change a password you know, or reset one you forgot, run these commands on the Dire Wolf computer:
 
 ~~~bash
-sudo direwolf-control set-password
-sudo systemctl restart direwolf-control.service
+sudo packetbeam set-password
+sudo systemctl restart packetbeam.service
 ~~~
 
 The command asks for the new password twice. Nothing appears on the screen while you type.
@@ -107,16 +107,16 @@ If you also use this account for remote administration over SSH, install only th
 /usr/bin/systemctl stop direwolf.service
 /usr/bin/systemctl restart direwolf.service
 /usr/bin/systemctl --no-pager status direwolf.service
-/usr/bin/systemctl start direwolf-control.service
-/usr/bin/systemctl stop direwolf-control.service
-/usr/bin/systemctl restart direwolf-control.service
-/usr/bin/systemctl --no-pager status direwolf-control.service
-/usr/local/lib/direwolf-control/dwctl-helper read-conf
-/usr/local/lib/direwolf-control/dwctl-helper write-conf
-/usr/local/lib/direwolf-control/dwctl-helper list-backups
-/usr/local/lib/direwolf-control/dwctl-helper read-backup *
-/usr/local/lib/direwolf-control/dwctl-helper holders
-/usr/local/lib/direwolf-control/dwctl-helper update-hash
+/usr/bin/systemctl start packetbeam.service
+/usr/bin/systemctl stop packetbeam.service
+/usr/bin/systemctl restart packetbeam.service
+/usr/bin/systemctl --no-pager status packetbeam.service
+/usr/local/lib/packetbeam/pb-helper read-conf
+/usr/local/lib/packetbeam/pb-helper write-conf
+/usr/local/lib/packetbeam/pb-helper list-backups
+/usr/local/lib/packetbeam/pb-helper read-backup *
+/usr/local/lib/packetbeam/pb-helper holders
+/usr/local/lib/packetbeam/pb-helper update-hash
 /usr/bin/journalctl -u direwolf --no-pager -n 300 -o short-iso
 /usr/bin/journalctl -u direwolf -f --no-pager -n 80 -o short-iso
 ~~~
@@ -127,7 +127,7 @@ The wildcard on `read-backup` is limited by the helper: it accepts exactly one b
 
 ## The root helper
 
-`/usr/local/lib/direwolf-control/dwctl-helper` is owned by root. Other users cannot modify it.
+`/usr/local/lib/packetbeam/pb-helper` is owned by root. Other users cannot modify it.
 
 | Command | What it does |
 | --- | --- |
@@ -154,7 +154,7 @@ The address guard prevents this:
 - Redirects are not followed.
 - Replies are limited in size, and requests have timeouts.
 
-The optional access token is stored in `/var/lib/direwolf-control/ai-token`, mode `0600`, owned by `direwolfctl`. It is never sent back to the browser, never stored in `ai.json`, and never logged. The other AI settings are in `/var/lib/direwolf-control/ai.json`, also mode `0600`.
+The optional access token is stored in `/var/lib/packetbeam/ai-token`, mode `0600`, owned by `direwolfctl`. It is never sent back to the browser, never stored in `ai.json`, and never logged. The other AI settings are in `/var/lib/packetbeam/ai.json`, also mode `0600`.
 
 The AI helper sends text to Ollama and displays the reply as plain text. Model output is never treated as HTML. The helper has no tools, so it cannot call dashboard actions. Suggested configuration lines go only to the normal diff preview and are never saved automatically.
 
@@ -172,7 +172,7 @@ Rate limits, duplicate detection, and filters reduce unwanted replies and reply 
 
 - The dashboard masks the passcode on `IGLOGIN` lines, including commented lines, in the editor and in diffs.
 - The full passcode is returned only when a signed-in user selects **Reveal iGate passcode**.
-- Backups are stored in `/var/lib/direwolf-control/backups`. The directory is mode `0700`, and each backup is mode `0600`. Both are owned by root.
+- Backups are stored in `/var/lib/packetbeam/backups`. The directory is mode `0700`, and each backup is mode `0600`. Both are owned by root.
 - The main `/etc/direwolf.conf` must be readable by the Dire Wolf service. If it contains a passcode, consider restricting it so that only root can write it and only root and the Dire Wolf group can read it. For example:
 
 ~~~bash
@@ -207,14 +207,14 @@ The page loads no fonts, scripts, or other files from outside websites.
 Read the dashboard log with:
 
 ~~~bash
-sudo journalctl -u direwolf-control --no-pager -n 100
+sudo journalctl -u packetbeam --no-pager -n 100
 ~~~
 
 ## Report a security issue
 
 Do not post details of a security problem in a public GitHub issue.
 
-Open the repository's **Security** tab on [GitHub](https://github.com/bbeamer41/direwolf-control/security) and use **Report a vulnerability** if private vulnerability reporting is enabled. If it is not available, open a public issue asking the maintainer to make contact, without describing the problem or including any secrets.
+Open the repository's **Security** tab on [GitHub](https://github.com/bbeamer41/packetbeam/security) and use **Report a vulnerability** if private vulnerability reporting is enabled. If it is not available, open a public issue asking the maintainer to make contact, without describing the problem or including any secrets.
 
 Include the version you are using, what an attacker could do, and the steps to reproduce it. Remove passwords, passcodes, and private location details first.
 

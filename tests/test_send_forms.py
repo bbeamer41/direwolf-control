@@ -13,8 +13,8 @@ from pathlib import Path
 from unittest import mock
 from urllib import error, request
 
-from direwolf_control import ax25, server
-from direwolf_control.auth import hash_password
+from packetbeam import ax25, server
+from packetbeam.auth import hash_password
 
 ROOT = Path(__file__).resolve().parents[1]
 READY = "CHANNEL 0\nMYCALL N1TEST-7\nPTT /dev/ttyUSB0 RTS\nKISSPORT 8001\n"

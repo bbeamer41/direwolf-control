@@ -23,7 +23,7 @@ Another program, such as Graywolf, may also key the same radio. See [Another pro
 
 - Check that the dashboard is running:
   ~~~bash
-  systemctl status direwolf-control.service --no-pager
+  systemctl status packetbeam.service --no-pager
   ~~~
 - Check the computer's address:
   ~~~bash
@@ -44,14 +44,14 @@ Another program, such as Graywolf, may also key the same radio. See [Another pro
 If you never changed it, the initial password may still be in:
 
 ~~~bash
-sudo cat /etc/direwolf-control/initial-password
+sudo cat /etc/packetbeam/initial-password
 ~~~
 
 Otherwise, set a new one:
 
 ~~~bash
-sudo direwolf-control set-password
-sudo systemctl restart direwolf-control.service
+sudo packetbeam set-password
+sudo systemctl restart packetbeam.service
 ~~~
 
 Restarting the dashboard does not restart Dire Wolf.
@@ -132,7 +132,7 @@ sudo ss -ltnp
 - The dashboard uses **8765**.
 - Dire Wolf normally uses **8000** for AGW and **8001** for KISS.
 
-If another program uses 8765, stop that program if you do not need it, or change `PORT` in `/etc/direwolf-control/control.env` and restart the dashboard. Note that the installer always checks port 8765 for conflicts.
+If another program uses 8765, stop that program if you do not need it, or change `PORT` in `/etc/packetbeam/control.env` and restart the dashboard. Note that the installer always checks port 8765 for conflicts.
 
 If another program uses 8000 or 8001, change `AGWPORT` or `KISSPORT` in the dashboard's configuration editor.
 
@@ -199,7 +199,7 @@ sudo journalctl -u direwolf -f --no-pager
 sudo journalctl -u direwolf --since today --no-pager
 
 # Dashboard logs
-sudo journalctl -u direwolf-control --no-pager -n 100
+sudo journalctl -u packetbeam --no-pager -n 100
 
 # USB connection messages from the kernel
 sudo journalctl -k --no-pager -n 100
@@ -209,7 +209,7 @@ Before sharing logs, remove any passcodes or private information.
 
 ## Ask for help
 
-Open an issue on [GitHub](https://github.com/bbeamer41/direwolf-control/issues). For a security problem, follow [Report a security issue](security.md#report-a-security-issue).
+Open an issue on [GitHub](https://github.com/bbeamer41/packetbeam/issues). For a security problem, follow [Report a security issue](security.md#report-a-security-issue).
 
 ---
 

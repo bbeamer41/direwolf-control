@@ -3,7 +3,7 @@ const fs = require("fs");
 const vm = require("vm");
 const path = require("path");
 
-const source = fs.readFileSync(path.join(__dirname, "..", "direwolf_control", "static", "app.js"), "utf8");
+const source = fs.readFileSync(path.join(__dirname, "..", "packetbeam", "static", "app.js"), "utf8");
 const action = process.argv[2];
 const options = JSON.parse(process.argv[3] || "{}");
 

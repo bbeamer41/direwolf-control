@@ -1,6 +1,6 @@
-# Direwolf Control roadmap
+# PacketBeam roadmap
 
-The main goal is a **packet BBS station**: Dire Wolf is the TNC (the software modem), LinBPQ runs the node and the BBS on top of it, and Direwolf Control is the friendly dashboard that sets it all up and keeps an eye on it. Ease of setup for a newcomer comes first.
+The main goal is a **packet BBS station**: Dire Wolf is the TNC (the software modem), LinBPQ runs the node and the BBS on top of it, and PacketBeam is the friendly dashboard that sets it all up and keeps an eye on it. Ease of setup for a newcomer comes first.
 
 Each milestone ships as its own GitHub release, with docs updated in the same release. Patch releases (0.x.y) are fine whenever needed between milestones, for fixes or small features, for example 0.3.1 or 0.3.2. Anything that transmits, restarts a running Dire Wolf or LinBPQ, or applies a changed live config happens only with the station owner watching and saying go.
 
@@ -14,6 +14,9 @@ Each milestone ships as its own GitHub release, with docs updated in the same re
 - **v0.3.3**: support for Ollama thinking models, with thinking off by default and always off for the on-air responder.
 - **v0.3.4**: whole-repo polish pass, clean 67-character responder reply trimming, Origin check on login, live log keepalive and cap, helper write hardening.
 - **v0.4.0**: BBS & Links page (node/KISS status, heard stations, recent AX.25 connects, BBS message counts, AXIP link summary, connect guide, sysop links), guided + raw LinBPQ `bpq32.cfg` editor with validation/diff/backups, supervised on-air test checklist, request thread cap, tighter sudoers backup rules, KissDecoder overflow drop, and `scripts/uninstall.sh`. (Operator-supervised on-air test itself and `LOGDIR` file following remain for live radio testing / follow-up.)
+
+- **v0.4.2**: fixed the On-air test send button and required an active `PTT` line before a test frame is sent.
+- **v0.4.3**: renamed the project to PacketBeam, with an installer migration from Direwolf Control and `--port` support.
 
 ## v0.5: AI on the BBS
 

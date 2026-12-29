@@ -1,6 +1,6 @@
 # Getting started
 
-This guide walks you through setting up Direwolf Control for the first time. You do not need to know packet radio already. Start here, and listen before you transmit.
+This guide walks you through setting up PacketBeam for the first time. You do not need to know packet radio already. Start here, and listen before you transmit.
 
 ## The basic ideas
 
@@ -17,9 +17,9 @@ This guide walks you through setting up Direwolf Control for the first time. You
 - A USB sound card. It carries audio from the radio into the computer, and from the computer out to the radio.
 - A USB serial adapter. Dire Wolf uses one of its control lines to key the radio, which means switching the radio into transmit. This is called **PTT** (push to talk).
 
-**KISS** and **AGW** are ways for other programs to talk to Dire Wolf over the network. Direwolf Control uses KISS, normally on TCP port 8001, to hand a packet to Dire Wolf when you choose to send one. Other APRS programs may use AGW, normally on port 8000.
+**KISS** and **AGW** are ways for other programs to talk to Dire Wolf over the network. PacketBeam uses KISS, normally on TCP port 8001, to hand a packet to Dire Wolf when you choose to send one. Other APRS programs may use AGW, normally on port 8000.
 
-**Direwolf Control** is the web page you use to manage Dire Wolf on one computer. Each computer runs its own dashboard.
+**PacketBeam** is the web page you use to manage Dire Wolf on one computer. Each computer runs its own dashboard.
 
 Unknown words are also listed in the [glossary](glossary.md).
 
@@ -110,23 +110,23 @@ MYCALL N0CALL
 Download the project and run its installer:
 
 ```bash
-git clone https://github.com/bbeamer41/direwolf-control.git
-cd direwolf-control
+git clone https://github.com/bbeamer41/packetbeam.git
+cd packetbeam
 sudo ./install.sh
 ```
 
-The installer creates the `direwolfctl` account, copies the dashboard into `/opt/direwolf-control`, and starts the dashboard service. It does not start Dire Wolf.
+The installer creates the `direwolfctl` account, copies the dashboard into `/opt/packetbeam`, and starts the dashboard service. It does not start Dire Wolf.
 
 On a new installation, you should see lines like these among the output:
 
 ```text
-An initial dashboard password was written to /etc/direwolf-control/initial-password (root only).
+An initial dashboard password was written to /etc/packetbeam/initial-password (root only).
 /etc/sudoers.d/direwolfctl: parsed OK
 ...
-Direwolf Control is installed.
+PacketBeam is installed.
 Open http://192.168.1.20:8765 from your LAN or Tailscale.
-Read the initial password with: sudo cat /etc/direwolf-control/initial-password
-Change it later with: sudo direwolf-control set-password
+Read the initial password with: sudo cat /etc/packetbeam/initial-password
+Change it later with: sudo packetbeam set-password
 This installer did not start Dire Wolf.
 ```
 
@@ -135,7 +135,7 @@ Your address will be different. If the installer says port 8765 is already in us
 Check that the dashboard is running:
 
 ```bash
-systemctl is-active direwolf-control.service
+systemctl is-active packetbeam.service
 ```
 
 Expected output: `active`.
@@ -145,14 +145,14 @@ Expected output: `active`.
 Show the initial password on the Dire Wolf computer:
 
 ```bash
-sudo cat /etc/direwolf-control/initial-password
+sudo cat /etc/packetbeam/initial-password
 ```
 
 Keep this password private. Do not paste it into messages or commit it anywhere.
 
 Open `http://<machine-address>:8765` in a browser. Enter the password and select **Sign in**.
 
-The **Setup wizard** opens automatically. Follow [Setup wizard](setup-wizard.md). You can change the password on its first step, or later with `sudo direwolf-control set-password`. After changing it from the command line, restart the dashboard service so the change takes effect. See [Security](security.md#change-the-password).
+The **Setup wizard** opens automatically. Follow [Setup wizard](setup-wizard.md). You can change the password on its first step, or later with `sudo packetbeam set-password`. After changing it from the command line, restart the dashboard service so the change takes effect. See [Security](security.md#change-the-password).
 
 ## What to do next
 

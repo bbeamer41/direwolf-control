@@ -112,7 +112,7 @@ def direwolf_proposal(station: dict, current: str = "") -> str:
     """Return a complete proposed direwolf.conf for the BBS station."""
     s = station
     lines = [
-        "# Dire Wolf configuration for a packet BBS station, proposed by Direwolf Control.",
+        "# Dire Wolf configuration for a packet BBS station, proposed by PacketBeam.",
         "# Dire Wolf is the TNC. LinBPQ connects to it over KISS TCP and supplies its own callsigns.",
         "",
         f"ADEVICE {s['audio']}",
@@ -184,7 +184,7 @@ def linbpq_proposal(station: dict, password: str = "") -> str:
     else:
         locator_line = "; LOCATOR=NONE keeps this node off the public BPQ node map.\nLOCATOR=NONE"
     parts = [
-        "; LinBPQ configuration for a packet BBS station, proposed by Direwolf Control.",
+        "; LinBPQ configuration for a packet BBS station, proposed by PacketBeam.",
         "",
         "SIMPLE",
         "",

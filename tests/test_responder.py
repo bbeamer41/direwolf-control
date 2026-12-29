@@ -16,8 +16,8 @@ from pathlib import Path
 from unittest import mock
 from urllib import error, request
 
-from direwolf_control import ai, ax25, responder, server
-from direwolf_control.auth import hash_password
+from packetbeam import ai, ax25, responder, server
+from packetbeam.auth import hash_password
 
 LIVE = responder.LIVE_PHRASE
 

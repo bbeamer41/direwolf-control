@@ -1,8 +1,8 @@
 #!/bin/bash
-# Remove Direwolf Control from this machine.
+# Remove PacketBeam from this machine.
 # Removes only the dashboard service, helper, CLI wrapper, and sudoers file.
 # Does not touch Dire Wolf, LinBPQ, Graywolf, Crossbeam, or any radio config.
-# Settings and backups in /etc/direwolf-control and /var/lib/direwolf-control
+# Settings and backups in /etc/packetbeam and /var/lib/packetbeam
 # are kept unless --purge is passed.
 set -euo pipefail
 
@@ -14,7 +14,7 @@ for arg in "$@"; do
       ;;
     -h|--help)
       echo "Usage: sudo ./scripts/uninstall.sh [--purge]"
-      echo "  --purge  Also remove /etc/direwolf-control and /var/lib/direwolf-control."
+      echo "  --purge  Also remove /etc/packetbeam and /var/lib/packetbeam."
       exit 0
       ;;
     *)
@@ -29,23 +29,28 @@ if [ "$(id -u)" -ne 0 ]; then
   exit 1
 fi
 
-if systemctl list-unit-files direwolf-control.service >/dev/null 2>&1; then
-  systemctl disable --now direwolf-control.service || true
+if systemctl list-unit-files packetbeam.service >/dev/null 2>&1; then
+  systemctl disable --now packetbeam.service || true
 fi
 
-rm -f /etc/systemd/system/direwolf-control.service
+rm -f /etc/systemd/system/packetbeam.service
 rm -f /etc/sudoers.d/direwolfctl
-rm -f /usr/local/bin/direwolf-control
+rm -f /usr/local/bin/packetbeam
+# Remove the old command name if it is the compatibility symlink.
+if [ -L /usr/local/bin/direwolf-control ]; then
+  rm -f /usr/local/bin/direwolf-control
+fi
+rm -f /etc/systemd/system/direwolf-control.service
 rm -rf /opt/direwolf-control /usr/local/lib/direwolf-control
 
 systemctl daemon-reload
 visudo -c
 
 if [ "$PURGE" -eq 1 ]; then
-  rm -rf /etc/direwolf-control /var/lib/direwolf-control
-  echo "Removed /etc/direwolf-control and /var/lib/direwolf-control."
+  rm -rf /etc/packetbeam /var/lib/packetbeam
+  echo "Removed /etc/packetbeam and /var/lib/packetbeam."
 else
-  echo "Kept /etc/direwolf-control and /var/lib/direwolf-control (re-run with --purge to delete them)."
+  echo "Kept /etc/packetbeam and /var/lib/packetbeam (re-run with --purge to delete them)."
 fi
 
-echo "Direwolf Control has been removed. Dire Wolf and other services were not changed."
+echo "PacketBeam has been removed. Dire Wolf and other services were not changed."

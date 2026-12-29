@@ -6,12 +6,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from direwolf_control import conf
-from direwolf_control.auth import RateLimit, Sessions, hash_password, verify_password
-from direwolf_control.server import Handler
+from packetbeam import conf
+from packetbeam.auth import RateLimit, Sessions, hash_password, verify_password
+from packetbeam.server import Handler
 
 
-HELPER = Path(__file__).resolve().parents[1] / "deploy" / "dwctl-helper"
+HELPER = Path(__file__).resolve().parents[1] / "deploy" / "pb-helper"
 
 
 def load_helper(tmpdir: Path):

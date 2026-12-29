@@ -3,28 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Direwolf Control</title>
+  <title>PacketBeam</title>
   <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
   <div id="login" class="wrap login hidden">
     <div class="card">
-      <div class="brand"><div class="logo">DW</div><div><h1>Direwolf Control</h1><p class="sub">Sign in to manage this station</p></div></div>
+      <div class="brand"><div class="logo">PB</div><div><h1>PacketBeam</h1><p class="sub">Sign in to manage this station</p></div></div>
       <form id="login-form">
         <label for="password">Password</label>
         <input id="password" type="password" autocomplete="current-password" required>
         <p id="login-error" class="banner bad hidden"></p>
         <div class="row mt-1"><button type="submit">Sign in</button></div>
-        <p class="help"><a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/getting-started.md#first-login" target="_blank" rel="noopener noreferrer">Help with signing in</a></p>
+        <p class="help"><a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/getting-started.md#first-login" target="_blank" rel="noopener noreferrer">Help with signing in</a></p>
       </form>
     </div>
   </div>
 
   <div id="app" class="wrap hidden">
     <div class="top">
-      <div class="brand"><div class="logo">DW</div><div><h1>Direwolf Control</h1><p class="sub" id="hostline">This machine</p></div></div>
+      <div class="brand"><div class="logo">PB</div><div><h1>PacketBeam</h1><p class="sub" id="hostline">This machine</p></div></div>
       <div class="row">
-        <a href="https://github.com/bbeamer41/direwolf-control/blob/main/README.md#documentation" target="_blank" rel="noopener noreferrer">Documentation</a>
+        <a href="https://github.com/bbeamer41/packetbeam/blob/main/README.md#documentation" target="_blank" rel="noopener noreferrer">Documentation</a>
         <button class="secondary" id="wizard-open" type="button">Setup wizard</button>
         <button class="secondary" id="logout" type="button">Sign out</button>
       </div>
@@ -57,7 +57,7 @@
           <button type="button" class="secondary" data-action="stop">Stop</button>
           <button type="button" class="secondary" data-action="restart">Restart</button>
         </div>
-        <p class="help">Start, stop, and restart ask for confirmation because starting Dire Wolf can key the radio if a beacon, digipeater, or transmit setting is enabled. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/using-the-dashboard.md#start-stop-and-restart" target="_blank" rel="noopener noreferrer">Learn more</a></p>
+        <p class="help">Start, stop, and restart ask for confirmation because starting Dire Wolf can key the radio if a beacon, digipeater, or transmit setting is enabled. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/using-the-dashboard.md#start-stop-and-restart" target="_blank" rel="noopener noreferrer">Learn more</a></p>
       </div>
       <div class="card">
         <h2>LinBPQ</h2>
@@ -68,20 +68,20 @@
           <button type="button" class="secondary" data-bpq-action="stop">Stop</button>
           <button type="button" class="secondary" data-bpq-action="restart">Restart</button>
         </div>
-        <p class="help">LinBPQ is the packet node, BBS, and chat server. It uses Dire Wolf as its radio modem. Start, stop, and restart ask for confirmation, because LinBPQ can make Dire Wolf transmit when Dire Wolf is running. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/bbs-linbpq.md" target="_blank" rel="noopener noreferrer">BBS station guide</a></p>
+        <p class="help">LinBPQ is the packet node, BBS, and chat server. It uses Dire Wolf as its radio modem. Start, stop, and restart ask for confirmation, because LinBPQ can make Dire Wolf transmit when Dire Wolf is running. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/bbs-linbpq.md" target="_blank" rel="noopener noreferrer">BBS station guide</a></p>
         <details class="mt-07"><summary>LinBPQ configuration (passwords hidden)</summary><pre id="bpq-config"></pre></details>
       </div>
     </section>
 
     <section id="view-health" class="view hidden">
-      <div class="card"><h2>Health check</h2><p class="muted">A plain-language check of this machine. It lists devices and does not open the serial port or play audio. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/using-the-dashboard.md#health-check" target="_blank" rel="noopener noreferrer">What each check means</a></p><div id="health"></div></div>
+      <div class="card"><h2>Health check</h2><p class="muted">A plain-language check of this machine. It lists devices and does not open the serial port or play audio. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/using-the-dashboard.md#health-check" target="_blank" rel="noopener noreferrer">What each check means</a></p><div id="health"></div></div>
     </section>
 
     <section id="view-config" class="view hidden">
       <div class="card">
         <h2>direwolf.conf</h2>
         <p class="muted" id="conf-path"></p>
-        <p class="help">Saving keeps a timestamped backup and does not restart Dire Wolf. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/configuration.md" target="_blank" rel="noopener noreferrer">Configuration guide</a> <a href="https://github.com/wb2osz/direwolf/blob/master/doc/User-Guide.pdf" target="_blank" rel="noreferrer">Dire Wolf User Guide</a></p>
+        <p class="help">Saving keeps a timestamped backup and does not restart Dire Wolf. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/configuration.md" target="_blank" rel="noopener noreferrer">Configuration guide</a> <a href="https://github.com/wb2osz/direwolf/blob/master/doc/User-Guide.pdf" target="_blank" rel="noreferrer">Dire Wolf User Guide</a></p>
         <textarea id="conf-text" spellcheck="false"></textarea>
         <div class="row mt-07">
           <button type="button" id="conf-preview">Preview diff</button>
@@ -101,27 +101,27 @@
         <h2>Audio and PTT</h2>
         <p id="digirig-note" class="muted"></p>
         <div class="grid">
-          <div><label for="adevice">Receive/transmit audio device (ADEVICE)</label><select id="adevice"></select><p class="help">ADEVICE names the sound card. The Digirig is the C-Media USB audio device, not the computer's built-in card. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/hardware-digirig.md#sound-card" target="_blank" rel="noopener noreferrer">Learn more</a></p></div>
-          <div><label for="ptt">Push-to-talk (PTT)</label><select id="ptt"></select><p class="help">PTT is how the radio is keyed. Digirig normally uses RTS on its serial port. This page only lists the device name. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/hardware-digirig.md#ptt-options" target="_blank" rel="noopener noreferrer">Learn more</a></p></div>
+          <div><label for="adevice">Receive/transmit audio device (ADEVICE)</label><select id="adevice"></select><p class="help">ADEVICE names the sound card. The Digirig is the C-Media USB audio device, not the computer's built-in card. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/hardware-digirig.md#sound-card" target="_blank" rel="noopener noreferrer">Learn more</a></p></div>
+          <div><label for="ptt">Push-to-talk (PTT)</label><select id="ptt"></select><p class="help">PTT is how the radio is keyed. Digirig normally uses RTS on its serial port. This page only lists the device name. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/hardware-digirig.md#ptt-options" target="_blank" rel="noopener noreferrer">Learn more</a></p></div>
         </div>
         <div class="row mt-08"><button type="button" id="audio-apply">Put selection in the editor</button></div>
         <h3>Receive level</h3>
         <div class="meter"><span id="meter"></span></div>
         <p class="muted" id="meter-label">No audio level has been seen yet.</p>
-        <p class="help"><a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/using-the-dashboard.md#read-the-receive-level-meter" target="_blank" rel="noopener noreferrer">How to read this level</a></p>
+        <p class="help"><a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/using-the-dashboard.md#read-the-receive-level-meter" target="_blank" rel="noopener noreferrer">How to read this level</a></p>
         <h3>Devices</h3>
         <pre id="audio-raw"></pre>
       </div>
     </section>
 
-    <section id="view-beacon" class="view hidden"><div class="card"><h2>Beacon</h2><p class="help"><a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/beacons-digipeater-igate.md#beacons" target="_blank" rel="noopener noreferrer">Read about beacons</a></p><div id="beacon-body"></div></div></section>
-    <section id="view-digi" class="view hidden"><div class="card"><h2>Digipeater</h2><p class="help"><a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/beacons-digipeater-igate.md#digipeaters" target="_blank" rel="noopener noreferrer">Read about digipeaters</a></p><div id="digi-body"></div></div></section>
-    <section id="view-igate" class="view hidden"><div class="card"><h2>iGate</h2><p class="help"><a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/beacons-digipeater-igate.md#igates" target="_blank" rel="noopener noreferrer">Read about iGates</a></p><div id="igate-body"></div></div></section>
+    <section id="view-beacon" class="view hidden"><div class="card"><h2>Beacon</h2><p class="help"><a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/beacons-digipeater-igate.md#beacons" target="_blank" rel="noopener noreferrer">Read about beacons</a></p><div id="beacon-body"></div></div></section>
+    <section id="view-digi" class="view hidden"><div class="card"><h2>Digipeater</h2><p class="help"><a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/beacons-digipeater-igate.md#digipeaters" target="_blank" rel="noopener noreferrer">Read about digipeaters</a></p><div id="digi-body"></div></div></section>
+    <section id="view-igate" class="view hidden"><div class="card"><h2>iGate</h2><p class="help"><a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/beacons-digipeater-igate.md#igates" target="_blank" rel="noopener noreferrer">Read about iGates</a></p><div id="igate-body"></div></div></section>
 
     <section id="view-send" class="view hidden">
       <div class="card">
         <h2>Send a message or packet</h2>
-        <p class="banner">This transmits on the air through Dire Wolf. It stays disabled while Dire Wolf is stopped. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/using-the-dashboard.md#send" target="_blank" rel="noopener noreferrer">How sending works</a></p>
+        <p class="banner">This transmits on the air through Dire Wolf. It stays disabled while Dire Wolf is stopped. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/using-the-dashboard.md#send" target="_blank" rel="noopener noreferrer">How sending works</a></p>
         <label for="send-kind">What to send</label>
         <select id="send-kind"><option value="message">APRS message</option><option value="packet">Raw packet (TNC2)</option></select>
         <div id="send-message">
@@ -142,7 +142,7 @@
     <section id="view-ai" class="view hidden">
       <div class="card">
         <h2>AI helper</h2>
-        <p class="muted">Ask questions about your station. The helper uses Ollama, which runs AI models on your own computer or another computer on your network. It can explain things and suggest changes, but it cannot change settings, start Dire Wolf, or transmit. It can be wrong, so always read the diff before saving. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/ai-assistant.md" target="_blank" rel="noopener noreferrer">Read the AI helper guide</a></p>
+        <p class="muted">Ask questions about your station. The helper uses Ollama, which runs AI models on your own computer or another computer on your network. It can explain things and suggest changes, but it cannot change settings, start Dire Wolf, or transmit. It can be wrong, so always read the diff before saving. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/ai-assistant.md" target="_blank" rel="noopener noreferrer">Read the AI helper guide</a></p>
         <p id="ai-state" class="help"></p>
       </div>
 
@@ -212,7 +212,7 @@
     <section id="view-responder" class="view hidden">
       <div class="card">
         <h2>On-air responder</h2>
-        <p class="muted">Answers APRS messages sent to this station over the radio with a short reply from the AI model. It is off by default. In Dry-run it logs what it would reply and sends nothing. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/on-air-responder.md" target="_blank" rel="noopener noreferrer">Read the responder guide</a></p>
+        <p class="muted">Answers APRS messages sent to this station over the radio with a short reply from the AI model. It is off by default. In Dry-run it logs what it would reply and sends nothing. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/on-air-responder.md" target="_blank" rel="noopener noreferrer">Read the responder guide</a></p>
         <p id="resp-state" class="help"></p>
         <div class="row mt-07">
           <button type="button" class="secondary" data-resp-mode="off">Off</button>
@@ -290,7 +290,7 @@
           <h2>BBS &amp; Link tools</h2>
           <button type="button" class="secondary" id="bbs-refresh">Refresh</button>
         </div>
-        <p class="muted">Read-only view of LinBPQ, the KISS link to Dire Wolf, heard stations, and BBS messages. Nothing here logs in automatically or transmits. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/bbs-linbpq.md" target="_blank" rel="noopener noreferrer">BBS station guide</a></p>
+        <p class="muted">Read-only view of LinBPQ, the KISS link to Dire Wolf, heard stations, and BBS messages. Nothing here logs in automatically or transmits. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/bbs-linbpq.md" target="_blank" rel="noopener noreferrer">BBS station guide</a></p>
         <div class="grid" id="bbs-status-grid"></div>
         <div id="bbs-sysop-links" class="help mt-07"></div>
       </div>
@@ -322,7 +322,7 @@
 
       <div class="card">
         <h3>LinBPQ configuration (<code>/opt/linbpq/bpq32.cfg</code>)</h3>
-        <p class="muted">Guided fields update the matching lines in <code>bpq32.cfg</code> while keeping comments and passwords intact. Saving always backs up the current file and never starts or restarts LinBPQ. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/bbs-linbpq.md#linbpq-configuration-editor" target="_blank" rel="noopener noreferrer">Editor guide</a></p>
+        <p class="muted">Guided fields update the matching lines in <code>bpq32.cfg</code> while keeping comments and passwords intact. Saving always backs up the current file and never starts or restarts LinBPQ. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/bbs-linbpq.md#linbpq-configuration-editor" target="_blank" rel="noopener noreferrer">Editor guide</a></p>
         <div class="grid">
           <div><label for="bpq-f-nodecall">NODECALL</label><input id="bpq-f-nodecall" placeholder="N0CALL-7" spellcheck="false"></div>
           <div><label for="bpq-f-nodealias">NODEALIAS (max 6 chars)</label><input id="bpq-f-nodealias" maxlength="6" placeholder="NODE" spellcheck="false"></div>
@@ -367,7 +367,7 @@
           <h2>Supervised on-air test checklist</h2>
           <button type="button" class="secondary" id="test-refresh">Refresh checks</button>
         </div>
-        <p class="muted">Preparation checklist for your first supervised on-air transmit test. Nothing here transmits automatically or changes your configuration. Every transmit step requires your explicit confirmation and an active PTT setting in <code>direwolf.conf</code>. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/on-air-test.md" target="_blank" rel="noopener noreferrer">On-air test guide</a></p>
+        <p class="muted">Preparation checklist for your first supervised on-air transmit test. Nothing here transmits automatically or changes your configuration. Every transmit step requires your explicit confirmation and an active PTT setting in <code>direwolf.conf</code>. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/on-air-test.md" target="_blank" rel="noopener noreferrer">On-air test guide</a></p>
         <div id="test-preflight"></div>
       </div>
 
@@ -407,7 +407,7 @@
     <section id="view-logs" class="view hidden">
       <div class="card">
         <h2>Live decoded packets and logs</h2>
-        <p class="muted">Lines come from the Dire Wolf journal. Decoded packets are highlighted. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/using-the-dashboard.md#live-logs" target="_blank" rel="noopener noreferrer">How to read these lines</a></p>
+        <p class="muted">Lines come from the Dire Wolf journal. Decoded packets are highlighted. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/using-the-dashboard.md#live-logs" target="_blank" rel="noopener noreferrer">How to read these lines</a></p>
         <div id="log" class="log"></div>
       </div>
     </section>
@@ -423,7 +423,7 @@
 
   <dialog id="wizard">
     <h2>Setup wizard</h2>
-    <p class="help"><a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/setup-wizard.md" target="_blank" rel="noopener noreferrer">Read the setup guide</a></p>
+    <p class="help"><a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/setup-wizard.md" target="_blank" rel="noopener noreferrer">Read the setup guide</a></p>
     <div class="steps" id="wiz-steps"></div>
     <div id="wiz-body"></div>
     <div class="row mt-1">

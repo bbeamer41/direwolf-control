@@ -1,6 +1,6 @@
 # Using the dashboard
 
-The top of the page shows **Direwolf Control** and the computer's name. **Setup wizard** opens the [setup wizard](setup-wizard.md). **Sign out** ends your session.
+The top of the page shows **PacketBeam** and the computer's name. **Setup wizard** opens the [setup wizard](setup-wizard.md). **Sign out** ends your session.
 
 Below that is a row of tabs. On a phone, the tabs wrap onto more than one line. Messages about your actions appear in a banner under the tabs.
 

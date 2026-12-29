@@ -1,6 +1,6 @@
-# Direwolf Control
+# PacketBeam
 
-Direwolf Control is a web dashboard for controlling [Dire Wolf](https://github.com/wb2osz/direwolf), a program that sends and receives digital radio data. It helps you set up a radio, watch decoded packets, and change settings from a browser.
+PacketBeam is an independent web dashboard for controlling [Dire Wolf](https://github.com/wb2osz/direwolf), a program that sends and receives digital radio data, and LinBPQ. It is not affiliated with the Dire Wolf project. It helps you set up a radio, watch decoded packets, and change settings from a browser.
 
 Install it on the computer that runs Dire Wolf. Each computer gets its own dashboard. The dashboard is password protected and is intended for your home network or Tailscale, never the public internet.
 
@@ -21,14 +21,14 @@ if [ ! -e /etc/direwolf.conf ]; then
   zcat /usr/share/doc/direwolf/conf/direwolf.conf.gz | sudo tee /etc/direwolf.conf >/dev/null
 fi
 
-git clone https://github.com/bbeamer41/direwolf-control.git
-cd direwolf-control
+git clone https://github.com/bbeamer41/packetbeam.git
+cd packetbeam
 sudo ./install.sh
 ~~~
 
 Then:
 
-1. Show the initial password on that computer with `sudo cat /etc/direwolf-control/initial-password`.
+1. Show the initial password on that computer with `sudo cat /etc/packetbeam/initial-password`.
 2. Open `http://<machine-address>:8765` and sign in.
 3. Follow the [setup wizard](docs/setup-wizard.md).
 4. Open **Health check** if something looks wrong.
@@ -45,6 +45,21 @@ The installer does not start Dire Wolf, and it does not transmit anything.
 - Send an APRS message after explicitly authorizing the transmission.
 - Ask an optional local AI helper, powered by Ollama, to explain your station or suggest a configuration change for you to review.
 - Let an optional on-air responder answer APRS messages received over the radio with short AI replies. It is off by default and starts in dry-run.
+
+
+## Name
+
+This project was called Direwolf Control through version 0.4.2. Version 0.4.3 renames it to PacketBeam.
+
+- Service: `packetbeam.service` (previously `direwolf-control.service`)
+- Command: `packetbeam`. The old command `direwolf-control` remains as a symlink for one release.
+- Files: `/opt/packetbeam`, `/etc/packetbeam`, and `/var/lib/packetbeam`
+- Helper: `/usr/local/lib/packetbeam/pb-helper`
+- The service account is still `direwolfctl`.
+
+Running `sudo ./install.sh` on a machine that still has Direwolf Control moves the settings, password, state, and backups to the new paths, keeps their permissions, replaces the old service, and starts `packetbeam.service`. It does not start, stop, or restart Dire Wolf.
+
+Use `sudo ./install.sh --port 8766` to choose the dashboard port. An upgrade keeps the saved port unless you pass `--port`.
 
 ## Documentation
 
@@ -75,14 +90,14 @@ The installer does not start Dire Wolf, and it does not transmit anything.
 
 ## Dashboard settings
 
-The file `/etc/direwolf-control/control.env` is owned by root and can be read only by root.
+The file `/etc/packetbeam/control.env` is owned by root and can be read only by root.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `BIND` | `0.0.0.0` | Address the dashboard listens on. The server still rejects clients outside private networks. |
 | `PORT` | `8765` | TCP port. |
 | `DIREWOLF_CONF` | `/etc/direwolf.conf` | Dire Wolf configuration file. |
-| `PASSWORD_HASH` | generated at install | Password hash. Change the password with `sudo direwolf-control set-password`, then restart the dashboard service. |
+| `PASSWORD_HASH` | generated at install | Password hash. Change the password with `sudo packetbeam set-password`, then restart the dashboard service. |
 
 ## Roadmap
 

@@ -1,27 +1,27 @@
 # Architecture
 
-This page is for developers who want to understand or change Direwolf Control.
+This page is for developers who want to understand or change PacketBeam.
 
 ## Overview
 
-Direwolf Control is a web server written in Python using only the standard library. It serves one HTML page, one CSS file, and one JavaScript file. There is no build step and no package installation.
+PacketBeam is a web server written in Python using only the standard library. It serves one HTML page, one CSS file, and one JavaScript file. There is no build step and no package installation.
 
 ~~~text
 Browser
    |
    | HTTP, port 8765
    v
-direwolf-control.service  (user: direwolfctl)
+packetbeam.service  (user: direwolfctl)
    |
    +-- systemctl show, arecord -l, aplay -l, /sys, /dev listings
    |
    +-- sudo --> systemctl start/stop/restart direwolf.service
    |
-   +-- sudo --> /usr/local/lib/direwolf-control/dwctl-helper  (root)
+   +-- sudo --> /usr/local/lib/packetbeam/pb-helper  (root)
    |                 |
    |                 +-- /etc/direwolf.conf
-   |                 +-- /var/lib/direwolf-control/backups
-   |                 +-- /etc/direwolf-control/control.env
+   |                 +-- /var/lib/packetbeam/backups
+   |                 +-- /etc/packetbeam/control.env
    |
    +-- journalctl -u direwolf  --> Server-Sent Events
    |
@@ -32,19 +32,19 @@ direwolf-control.service  (user: direwolfctl)
 
 | Path | Purpose |
 | --- | --- |
-| `direwolf_control/server.py` | HTTP server, routes, request checks, health checks, and the command-line entry point. |
-| `direwolf_control/auth.py` | Password hashing, sessions, rate limiting, and reading the settings file. |
-| `direwolf_control/conf.py` | Parsing, validating, masking, diffing, and editing `direwolf.conf`. |
-| `direwolf_control/system.py` | Commands and system information: services, audio, USB, serial devices, ports. |
-| `direwolf_control/ai.py` | Optional Ollama client: address guard, settings, token storage, streaming chat, context, and suggestion parsing. |
-| `direwolf_control/ax25.py` | Building AX.25 UI frames and wrapping them for KISS. |
-| `direwolf_control/static/` | The browser interface: `index.html`, `app.css`, `app.js`. |
-| `direwolf_control/__init__.py` | Package version. |
-| `direwolf_control/__main__.py` | Allows `python3 -m direwolf_control`. |
-| `deploy/dwctl-helper` | Standalone root helper. It does not import the dashboard package. |
-| `deploy/sudoers-direwolfctl` | Sudo rules for `direwolfctl`. |
-| `deploy/direwolf-control.service` | systemd unit for the dashboard. |
-| `deploy/direwolf-control` | Wrapper installed as `/usr/local/bin/direwolf-control`. |
+| `packetbeam/server.py` | HTTP server, routes, request checks, health checks, and the command-line entry point. |
+| `packetbeam/auth.py` | Password hashing, sessions, rate limiting, and reading the settings file. |
+| `packetbeam/conf.py` | Parsing, validating, masking, diffing, and editing `direwolf.conf`. |
+| `packetbeam/system.py` | Commands and system information: services, audio, USB, serial devices, ports. |
+| `packetbeam/ai.py` | Optional Ollama client: address guard, settings, token storage, streaming chat, context, and suggestion parsing. |
+| `packetbeam/ax25.py` | Building AX.25 UI frames and wrapping them for KISS. |
+| `packetbeam/static/` | The browser interface: `index.html`, `app.css`, `app.js`. |
+| `packetbeam/__init__.py` | Package version. |
+| `packetbeam/__main__.py` | Allows `python3 -m packetbeam`. |
+| `deploy/pb-helper` | Standalone root helper. It does not import the dashboard package. |
+| `deploy/sudoers-packetbeam` | Sudo rules for `direwolfctl`. |
+| `deploy/packetbeam.service` | systemd unit for the dashboard. |
+| `deploy/packetbeam` | Wrapper installed as `/usr/local/bin/packetbeam`. |
 | `install.sh` | Installer. Safe to run again. |
 | `tests/` | Unit and HTTP tests using `unittest`. |
 | `scripts/check_links.py` | Checks relative links and anchors in Markdown files. |
@@ -77,7 +77,7 @@ Most routes call `system.py`, which runs commands as argument lists. No command 
 
 ## AI helper
 
-`direwolf_control/ai.py` talks to Ollama with `http.client`, pinned to an address checked by `check_url`. Before each answer it reads the model's capabilities from `/api/show`. For models with `thinking`, or when capabilities are unknown, it sends the `think` field (false by default, and always false for the on-air responder). If Ollama rejects that field with HTTP 400, the request is retried without it. Separate `message.thinking` data and inline `<think>` blocks are removed from the answer; only the dashboard chat receives them, as separate `thinking` events.
+`packetbeam/ai.py` talks to Ollama with `http.client`, pinned to an address checked by `check_url`. Before each answer it reads the model's capabilities from `/api/show`. For models with `thinking`, or when capabilities are unknown, it sends the `think` field (false by default, and always false for the on-air responder). If Ollama rejects that field with HTTP 400, the request is retried without it. Separate `message.thinking` data and inline `<think>` blocks are removed from the answer; only the dashboard chat receives them, as separate `thinking` events.
 
 | Route | Purpose |
 | --- | --- |
@@ -92,7 +92,7 @@ The browser reads the event stream with `fetch` and writes each piece with `text
 
 ## On-air responder
 
-`direwolf_control/responder.py` runs a background thread. When the mode is not Off and Dire Wolf is running, it connects to Dire Wolf's local KISS TCP port, decodes KISS frames and AX.25 UI frames with `direwolf_control/ax25.py`, and passes APRS messages to the filters. Replies come from the Ollama model configured for the AI helper. The only transmit path is `Responder._transmit`, which refuses unless the mode is Live. Simulations always run as dry-run.
+`packetbeam/responder.py` runs a background thread. When the mode is not Off and Dire Wolf is running, it connects to Dire Wolf's local KISS TCP port, decodes KISS frames and AX.25 UI frames with `packetbeam/ax25.py`, and passes APRS messages to the filters. Replies come from the Ollama model configured for the AI helper. The only transmit path is `Responder._transmit`, which refuses unless the mode is Live. Simulations always run as dry-run.
 
 | Route | Purpose |
 | --- | --- |
@@ -110,11 +110,11 @@ The browser reads the event stream with `fetch` and writes each piece with `text
 
 The dashboard and the helper are separate programs. The helper is installed outside the application directory and uses fixed paths. Its only input is a small set of command names and, for writes, data on standard input.
 
-The dashboard settings file, `/etc/direwolf-control/control.env`, is readable only by root. systemd reads it as an `EnvironmentFile` and passes its values to the dashboard process.
+The dashboard settings file, `/etc/packetbeam/control.env`, is readable only by root. systemd reads it as an `EnvironmentFile` and passes its values to the dashboard process.
 
 ## systemd unit
 
-`direwolf-control.service` runs as `direwolfctl` and starts at boot. It uses several systemd restrictions, listed in [Security](security.md#service-restrictions).
+`packetbeam.service` runs as `direwolfctl` and starts at boot. It uses several systemd restrictions, listed in [Security](security.md#service-restrictions).
 
 `NoNewPrivileges` is off because the service needs `sudo`. `RestrictSUIDSGID` is also off for the same reason. If you add more hardening, confirm that the dashboard can still read the configuration through the helper.
 

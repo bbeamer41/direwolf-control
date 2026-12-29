@@ -12,8 +12,8 @@ from pathlib import Path
 from unittest import mock
 from urllib import error, request
 
-from direwolf_control import ax25, bbs, conf, responder, server
-from direwolf_control.auth import hash_password
+from packetbeam import ax25, bbs, conf, responder, server
+from packetbeam.auth import hash_password
 
 ROOT = Path(__file__).resolve().parents[1]
 # Split so this test does not itself contain the callsign it looks for.
@@ -173,7 +173,7 @@ class TransmitGuardTests(unittest.TestCase):
         saved = server._responder
         try:
             server._responder = None
-            with mock.patch.dict("os.environ", {"DIREWOLF_CONTROL_NO_WORKER": "1"}), \
+            with mock.patch.dict("os.environ", {"PACKETBEAM_NO_WORKER": "1"}), \
                  mock.patch.object(server.system, "read_conf", return_value=(True, "MYCALL N1TEST\nCHANNEL 1\nMYCALL N0CALL-2\n", "")):
                 r = server.get_responder()
                 self.assertIn("N0CALL", r.transmit_problem())

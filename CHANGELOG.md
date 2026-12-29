@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.3 - 2026-12-29
+
+- Renamed the project from Direwolf Control to PacketBeam. PacketBeam is an independent project that controls Dire Wolf and LinBPQ. It is not affiliated with Dire Wolf.
+- The Python package is now `packetbeam`, the command is `packetbeam`, and the service is `packetbeam.service`. `/usr/local/bin/direwolf-control` is kept as a symlink to `packetbeam` for one release.
+- Installed files moved to `/opt/packetbeam`, `/etc/packetbeam`, `/var/lib/packetbeam`, and `/usr/local/lib/packetbeam/pb-helper`. The service account remains `direwolfctl`.
+- The installer migrates an existing Direwolf Control installation: it stops and disables the old service, moves settings, state, backups, and secrets while keeping their permissions and the password hash, installs the new unit and sudoers rules, removes the old unit file and old program files, and starts `packetbeam.service`. Running it again is safe.
+- The installer accepts `--port N`. An upgrade keeps the saved port unless `--port` is given. The port conflict check and the final address use the configured or saved port instead of always using 8765.
+- The server banner is `PacketBeam/0.4.3`.
+
 ## 0.4.2 - 2026-12-29
 
 - Fixed the **On-air test** page, whose send button built an incomplete request that the dashboard rejected. The dashboard now builds the test frame from the `MYCALL` saved in `direwolf.conf`, sends it to `TEST` with no digipeater path, and uses the text `TEST de <MYCALL>` by default. The page shows the packet before sending.
@@ -14,7 +23,7 @@
 ## 0.4.0 - 2026-12-29
 
 - Added a **BBS & Links** page with read-only node and BBS status: LinBPQ service state, KISS link status to Dire Wolf, stored BBS message count, AXIP link summary, stations heard and recent AX.25 connects/disconnects from Dire Wolf logs, LinBPQ MHEARD and recent BBS log lines, a tailored "how to connect to your BBS" guide, and LAN/Tailscale sysop links to LinBPQ's web UI and telnet port.
-- Added a guided and raw **LinBPQ configuration editor** for `/opt/linbpq/bpq32.cfg` with validation (including `NODEALIAS` length, interval bounds, and `TXTAIL` checks in milliseconds), diff preview, automatic backups, backup restore previews, and atomic saves through `dwctl-helper`. Saving never starts or restarts LinBPQ and tells you when a restart is needed.
+- Added a guided and raw **LinBPQ configuration editor** for `/opt/linbpq/bpq32.cfg` with validation (including `NODEALIAS` length, interval bounds, and `TXTAIL` checks in milliseconds), diff preview, automatic backups, backup restore previews, and atomic saves through `pb-helper`. Saving never starts or restarts LinBPQ and tells you when a restart is needed.
 - Added a guided **On-air test** checklist page to prepare for a supervised transmit test. It runs read-only pre-flight checks (Dire Wolf running, active `PTT` line, `MYCALL`, `ADEVICE`, and LinBPQ `TXTAIL`) and requires explicit operator confirmations at each step before enabling a single gated test frame. Nothing transmits automatically.
 - Finished leftover hardening from 0.3.4: capped concurrent web server request threads (returning HTTP 503 if full), tightened the sudoers `read-backup` rule from `*` to exact timestamped backup patterns, updated `KissDecoder` to drop oversized frames instead of passing truncated ones, restricted backup previews to their own config type so passwords cannot cross over, and added `scripts/uninstall.sh`.
 - Expanded `docs/bbs-linbpq.md`, added `docs/on-air-test.md`, and updated `docs/uninstall.md`, `README.md`, and `ROADMAP.md`.
@@ -49,7 +58,7 @@
 ## 0.3.1 - 2026-12-29
 
 - Added llama.cpp (llama-server) as a second AI backend next to Ollama. Choose the backend in the AI helper settings.
-- The chat panel, Explain buttons, configuration suggestions, health check, and on-air responder work with either backend through one small backend interface in `direwolf_control/ai.py`.
+- The chat panel, Explain buttons, configuration suggestions, health check, and on-air responder work with either backend through one small backend interface in `packetbeam/ai.py`.
 - llama.cpp support uses `/health`, `/v1/models`, and streaming `/v1/chat/completions`. Addresses with or without a trailing `/v1` are accepted, and the model list handles model names that are file paths.
 - Added a friendly "still loading" message while llama-server loads its model, and the health check reports reachable, model loaded, or still loading for the selected backend.
 - Added an optional llama.cpp API key (`--api-key`), sent as a bearer header and stored in its own private file, separate from the Ollama token. It is never shown in the page or logged.

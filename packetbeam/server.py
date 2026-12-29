@@ -1,4 +1,4 @@
-"""Direwolf Control HTTP server. Python standard library only.
+"""PacketBeam HTTP server. Python standard library only.
 
 Handler serves the browser interface and JSON API. It rejects clients outside
 the allowed private networks, requires a login for API access, and checks a
@@ -28,8 +28,8 @@ from . import ai, ax25, bbs, conf, responder, system
 from .auth import RateLimit, Sessions, hash_password, load_env, verify_password, write_env
 
 STATIC = Path(__file__).resolve().parent / "static"
-ENV_PATH = os.environ.get("DIREWOLF_CONTROL_ENV", "/etc/direwolf-control/control.env")
-STATE_DIR = Path(os.environ.get("DIREWOLF_CONTROL_STATE", "/var/lib/direwolf-control"))
+ENV_PATH = os.environ.get("PACKETBEAM_ENV", "/etc/packetbeam/control.env")
+STATE_DIR = Path(os.environ.get("PACKETBEAM_STATE", "/var/lib/packetbeam"))
 MAX_BODY = 300 * 1024
 
 ALLOWED_NETS = [
@@ -95,7 +95,7 @@ def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 
 class Handler(BaseHTTPRequestHandler):
     """Handle browser and API requests for one connection."""
-    server_version = "DirewolfControl/0.4.2"
+    server_version = "PacketBeam/0.4.3"
     sys_version = ""
     timeout = 30
 
@@ -665,7 +665,7 @@ class Handler(BaseHTTPRequestHandler):
         hashed = hash_password(new)
         proc = system.run(["sudo", "-n", system.HELPER, "update-hash"], input_text=hashed + "\n")
         if proc.returncode != 0:
-            self._json({"error": "The password could not be saved. Ask an administrator to run direwolf-control set-password."}, 500)
+            self._json({"error": "The password could not be saved. Ask an administrator to run packetbeam set-password."}, 500)
             return
         settings["PASSWORD_HASH"] = hashed
         sessions.drop_all()
@@ -1218,7 +1218,7 @@ def get_responder():
                 exists, text, err = system.read_conf()
                 return conf.transmit_call_problem(text if exists and not err else "")
             _responder.station_problem = station_problem
-            if not os.environ.get("DIREWOLF_CONTROL_NO_WORKER"):
+            if not os.environ.get("PACKETBEAM_NO_WORKER"):
                 _responder.start()
         return _responder
 
@@ -1726,7 +1726,7 @@ def serve() -> None:
     port = int(settings.get("PORT", "8765"))
     httpd = BoundedThreadingHTTPServer((bind, port), Handler)
     get_responder()
-    print(f"Direwolf Control listening on {bind}:{port}", flush=True)
+    print(f"PacketBeam listening on {bind}:{port}", flush=True)
     httpd.serve_forever()
 
 
@@ -1737,7 +1737,7 @@ def set_password() -> int:
     to use a password changed with this command.
     """
     if os.geteuid() != 0:
-        print("Run set-password as root, for example: sudo direwolf-control set-password", file=sys.stderr)
+        print("Run set-password as root, for example: sudo packetbeam set-password", file=sys.stderr)
         return 1
     path = ENV_PATH
     values = load_env(path)
@@ -1762,7 +1762,7 @@ def main(argv: list[str] | None = None) -> int:
     if argv and argv[0] == "set-password":
         return set_password()
     if argv and argv[0] in {"-h", "--help", "help"}:
-        print("Usage: direwolf-control [serve|set-password]")
+        print("Usage: packetbeam [serve|set-password]")
         return 0
     serve()
     return 0

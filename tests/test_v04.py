@@ -11,12 +11,12 @@ from pathlib import Path
 from unittest import mock
 from urllib import error, request
 
-from direwolf_control import ax25, bbs, server
-from direwolf_control.auth import hash_password
+from packetbeam import ax25, bbs, server
+from packetbeam.auth import hash_password
 
 ROOT = Path(__file__).resolve().parents[1]
-HELPER = ROOT / "deploy" / "dwctl-helper"
-SUDOERS = ROOT / "deploy" / "sudoers-direwolfctl"
+HELPER = ROOT / "deploy" / "pb-helper"
+SUDOERS = ROOT / "deploy" / "sudoers-packetbeam"
 UNINSTALL = ROOT / "scripts" / "uninstall.sh"
 
 SAMPLE_BPQ = """; Sample LinBPQ config
@@ -109,14 +109,14 @@ class HardeningV04Tests(unittest.TestCase):
         self.assertNotIn("read-backup *", text)
         self.assertIn("read-backup direwolf.conf.[0-9]", text)
         self.assertIn("read-backup bpq32.cfg.[0-9]", text)
-        self.assertIn("dwctl-helper bbs-stats", text)
+        self.assertIn("pb-helper bbs-stats", text)
 
     def test_uninstall_script_exists_and_executable(self):
         self.assertTrue(UNINSTALL.is_file())
         self.assertTrue(os.access(UNINSTALL, os.X_OK))
         text = UNINSTALL.read_text(encoding="utf-8")
         self.assertIn("--purge", text)
-        self.assertIn("direwolf-control.service", text)
+        self.assertIn("packetbeam.service", text)
 
 
 class BpqEditorAndActivityTests(unittest.TestCase):

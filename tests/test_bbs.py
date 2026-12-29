@@ -12,8 +12,8 @@ from pathlib import Path
 from unittest import mock
 from urllib import error, request
 
-from direwolf_control import bbs, server
-from direwolf_control.auth import hash_password
+from packetbeam import bbs, server
+from packetbeam.auth import hash_password
 
 BPQ = bbs.linbpq_proposal(bbs.validate_station({}), "s3cret-value")
 

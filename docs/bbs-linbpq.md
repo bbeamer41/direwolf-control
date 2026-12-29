@@ -1,6 +1,6 @@
 # BBS station with LinBPQ
 
-A **packet BBS station** lets other amateur radio operators connect over the radio to a node, read and leave messages on a bulletin board (BBS), and chat. Direwolf Control is built to set up and look after such a station.
+A **packet BBS station** lets other amateur radio operators connect over the radio to a node, read and leave messages on a bulletin board (BBS), and chat. PacketBeam is built to set up and look after such a station.
 
 ## The three parts
 
@@ -8,7 +8,7 @@ A **packet BBS station** lets other amateur radio operators connect over the rad
 | --- | --- |
 | **Dire Wolf** | The TNC, or software modem. It turns audio from the radio into packets and packets back into audio. It does not decide what the packets mean. |
 | **LinBPQ** | The packet node, BBS, and chat server. It connects to Dire Wolf through Dire Wolf's KISS TCP port (8001 by default) on the same computer. |
-| **Direwolf Control** | This dashboard. It shows the status of both programs and prepares their configuration as a diff for you to review. |
+| **PacketBeam** | This dashboard. It shows the status of both programs and prepares their configuration as a diff for you to review. |
 
 LinBPQ is written by John Wiseman, G8BPQ. It is free software downloaded from [his download page](https://www.cantab.net/users/john.wiseman/Downloads/).
 
@@ -30,7 +30,7 @@ Dire Wolf still needs its own `MYCALL`. When LinBPQ uses Dire Wolf through KISS,
 
 ## Setup steps
 
-1. Install Dire Wolf and Direwolf Control as described in [Getting started](getting-started.md).
+1. Install Dire Wolf and PacketBeam as described in [Getting started](getting-started.md).
 2. Install LinBPQ as a service with its own user, stopped and disabled, until you are ready.
 3. Open the **Setup wizard** and go to the **BBS station** step. Enter the node, BBS, and chat callsigns and aliases, the frequency, and optionally your locator. Leave **Receive-only first run** checked.
 4. On the review step, read both diffs: one for `direwolf.conf` and one for LinBPQ's `bpq32.cfg`.
@@ -96,7 +96,7 @@ The **BBS & Links** tab includes a guided and raw editor for `/opt/linbpq/bpq32.
 
 - **Guided fields**: edit `NODECALL`, `NODEALIAS` (up to 6 characters), `LOCATOR` (grid square or `NONE`), `IDINTERVAL`, `BTINTERVAL`, `NODESINTERVAL`, KISS port parameters (`IPADDR`, `TCPPORT`, `TXDELAY`, `TXTAIL`, `PERSIST`, `SLOTTIME`), and `APPLICATION` lines while preserving comments, `CTEXT:`, `INFOMSG:`, and passwords.
 - **KISS timing units**: LinBPQ specifies `TXDELAY`, `TXTAIL`, and `SLOTTIME` in **milliseconds** (unlike Dire Wolf's 10 ms units). For example, `TXTAIL=100` in `bpq32.cfg` equals 100 ms (matching `TXTAIL 10` in `direwolf.conf`). If `TXTAIL` is omitted, LinBPQ defaults to 30 ms, which can clip the end of packets; the validator warns when `TXTAIL` is missing or below 50 ms.
-- **Raw editor, diff, validation, and backups**: passwords are always masked as `********` in the editor and restored automatically on save. Every save validates the file, writes a timestamped backup in `/var/lib/direwolf-control/backups/`, replaces `/opt/linbpq/bpq32.cfg` atomically through the root helper, and **never starts or restarts LinBPQ**. If LinBPQ is running, the dashboard tells you a restart is needed.
+- **Raw editor, diff, validation, and backups**: passwords are always masked as `********` in the editor and restored automatically on save. Every save validates the file, writes a timestamped backup in `/var/lib/packetbeam/backups/`, replaces `/opt/linbpq/bpq32.cfg` atomically through the root helper, and **never starts or restarts LinBPQ**. If LinBPQ is running, the dashboard tells you a restart is needed.
 - **Restoring backups**: select **Preview restore** on any `bpq32.cfg.*` backup to review the masked diff before saving.
 
 ## Sysop access

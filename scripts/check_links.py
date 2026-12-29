@@ -80,8 +80,8 @@ def main() -> int:
                     errors.append(f"{where}: missing anchor {target}")
 
     # In-app links to this repository's documentation on GitHub.
-    prefix = "https://github.com/bbeamer41/direwolf-control/blob/main/"
-    app_files = list((ROOT / "direwolf_control").rglob("*.py")) + list((ROOT / "direwolf_control" / "static").glob("*"))
+    prefix = "https://github.com/bbeamer41/packetbeam/blob/main/"
+    app_files = list((ROOT / "packetbeam").rglob("*.py")) + list((ROOT / "packetbeam" / "static").glob("*"))
     for path in app_files:
         if not path.is_file():
             continue
@@ -95,7 +95,7 @@ def main() -> int:
                 errors.append(f"{path.relative_to(ROOT)}: missing app anchor {match.group(0)}")
 
     # Frontend help entries store paths relative to the repository documentation.
-    js = (ROOT / "direwolf_control" / "static" / "app.js").read_text(encoding="utf-8")
+    js = (ROOT / "packetbeam" / "static" / "app.js").read_text(encoding="utf-8")
     for match in re.finditer(r'"(docs/[A-Za-z0-9_./-]+[.]md)(#[A-Za-z0-9_-]+)?"', js):
         checked += 1
         dest = ROOT / match.group(1)

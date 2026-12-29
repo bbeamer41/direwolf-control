@@ -1,14 +1,14 @@
 # Contributing
 
-Thanks for helping improve Direwolf Control. This project aims to make packet radio easy for newcomers.
+Thanks for helping improve PacketBeam. This project aims to make packet radio easy for newcomers.
 
 ## Set up development
 
 You need Python 3. The code has no third-party dependencies.
 
 ~~~bash
-git clone https://github.com/bbeamer41/direwolf-control.git
-cd direwolf-control
+git clone https://github.com/bbeamer41/packetbeam.git
+cd packetbeam
 python3 -m unittest discover -s tests -v
 ~~~
 
@@ -19,7 +19,7 @@ Do not develop by pointing the dashboard at a live radio. Use temporary configur
 ## Run checks
 
 ~~~bash
-python3 -m py_compile direwolf_control/*.py
+python3 -m py_compile packetbeam/*.py
 python3 -m unittest discover -s tests -v
 python3 scripts/check_links.py
 ~~~
@@ -27,7 +27,7 @@ python3 scripts/check_links.py
 If Node.js is available, check the browser script:
 
 ~~~bash
-node --check direwolf_control/static/app.js
+node --check packetbeam/static/app.js
 ~~~
 
 If you change the installer, run `bash -n install.sh`.
@@ -57,22 +57,22 @@ Keep secrets out of the repository. Use `N0CALL` and placeholders such as `<your
 Maintainers release versions in these steps:
 
 1. Make sure all checks pass.
-2. Update `__version__` in `direwolf_control/__init__.py` and `server_version` in `direwolf_control/server.py`.
+2. Update `__version__` in `packetbeam/__init__.py` and `server_version` in `packetbeam/server.py`.
 3. Add an entry to the top of `CHANGELOG.md`.
 4. Commit and push to `main`.
 5. Create and push an annotated tag:
    ~~~bash
-   git tag -a v0.1.2 -m "Direwolf Control v0.1.2"
+   git tag -a v0.1.2 -m "PacketBeam v0.1.2"
    git push origin main
    git push origin v0.1.2
    ~~~
 6. Create a GitHub release with the changelog notes:
    ~~~bash
-   gh release create v0.1.2 --title "Direwolf Control v0.1.2" --notes-file release-notes.txt
+   gh release create v0.1.2 --title "PacketBeam v0.1.2" --notes-file release-notes.txt
    ~~~
 7. Deploy the dashboard to the target computer by running `sudo ./install.sh` there. See [Upgrading](upgrading.md).
 
-A Direwolf Control release never upgrades Dire Wolf itself.
+A PacketBeam release never upgrades Dire Wolf itself.
 
 ---
 

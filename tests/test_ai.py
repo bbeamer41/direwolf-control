@@ -16,8 +16,8 @@ from pathlib import Path
 from unittest import mock
 from urllib import error, request
 
-from direwolf_control import ai, conf, server
-from direwolf_control.auth import hash_password
+from packetbeam import ai, conf, server
+from packetbeam.auth import hash_password
 
 SECRET = "42424"
 CONFIG = (

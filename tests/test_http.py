@@ -7,8 +7,8 @@ from pathlib import Path
 from unittest import mock
 from urllib import error, request
 
-from direwolf_control import server
-from direwolf_control.auth import hash_password
+from packetbeam import server
+from packetbeam.auth import hash_password
 
 
 class HttpTests(unittest.TestCase):
@@ -58,7 +58,7 @@ class HttpTests(unittest.TestCase):
     def test_login_page_and_unauth_and_headers(self):
         status, headers, body = self.call("/")
         self.assertEqual(status, 200)
-        self.assertIn(b"Direwolf Control", body)
+        self.assertIn(b"PacketBeam", body)
         self.assertEqual(headers.get("X-Frame-Options"), "DENY")
         self.assertEqual(headers.get("X-Content-Type-Options"), "nosniff")
         self.assertIn("frame-ancestors 'none'", headers.get("Content-Security-Policy"))

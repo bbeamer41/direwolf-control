@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Root helper for Direwolf Control. Fixed operations only.
+"""Root helper for PacketBeam. Fixed operations only.
 
 The dashboard calls this root-owned program through sudo. Commands are
 restricted, file paths cannot be supplied by the caller, and symbolic links
@@ -17,8 +17,8 @@ from pathlib import Path
 
 # Paths are fixed here, or taken from the root-owned environment file.
 # The caller cannot choose a path.
-ENV = Path("/etc/direwolf-control/control.env")
-BACKUPS = Path("/var/lib/direwolf-control/backups")
+ENV = Path("/etc/packetbeam/control.env")
+BACKUPS = Path("/var/lib/packetbeam/backups")
 MAX_BYTES = 256 * 1024
 BACKUP_RE = re.compile(r"^direwolf\.conf\.[0-9]{8}-[0-9]{6}(?:-[0-9]{1,3})?$")
 HASH_RE = re.compile(r"^pbkdf2_sha256\$[0-9]{5,8}\$[0-9a-f]{32}\$[0-9a-f]{64}$")

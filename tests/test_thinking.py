@@ -10,8 +10,8 @@ from pathlib import Path
 from unittest import mock
 from urllib import request
 
-from direwolf_control import ai, conf, responder, server
-from direwolf_control.auth import hash_password
+from packetbeam import ai, conf, responder, server
+from packetbeam.auth import hash_password
 
 
 class MockOllama(BaseHTTPRequestHandler):

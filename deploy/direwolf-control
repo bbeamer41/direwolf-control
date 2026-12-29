@@ -1,3 +1,0 @@
-#!/bin/sh
-export PYTHONPATH=/opt/direwolf-control
-exec /usr/bin/python3 -m direwolf_control "$@"

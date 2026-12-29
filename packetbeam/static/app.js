@@ -1,8 +1,8 @@
-/* Direwolf Control browser interface: dashboard pages, configuration editor, and setup wizard. */
+/* PacketBeam browser interface: dashboard pages, configuration editor, and setup wizard. */
 const state = { csrf: "", status: null, events: null, wizard: 0, forms: null, help: {}, wizCall: "", wizModem: "1200", wizAudio: "", wizPtt: "", wizContent: "" };
 const GUIDE = "https://github.com/wb2osz/direwolf/blob/master/doc/User-Guide.pdf";
 // Documentation opens only when the user follows a link.
-const DOCS = "https://github.com/bbeamer41/direwolf-control/blob/main/";
+const DOCS = "https://github.com/bbeamer41/packetbeam/blob/main/";
 const HELP_PAGES = {
   ADEVICE: "docs/hardware-digirig.md#sound-card",
   PTT: "docs/hardware-digirig.md#ptt-options",
