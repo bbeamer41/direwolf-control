@@ -126,7 +126,7 @@ def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 
 class Handler(BaseHTTPRequestHandler):
     """Handle browser and API requests for one connection."""
-    server_version = "PacketBeam/0.4.4"
+    server_version = "PacketBeam/0.4.5"
     sys_version = ""
     timeout = 30
 
@@ -706,10 +706,6 @@ class Handler(BaseHTTPRequestHandler):
             if problem:
                 self._json({"error": problem + " Nothing was sent."}, 409)
                 return
-            directives = conf.active_directives(current)
-            if not any(item["args"] for item in directives.get("PTT", [])):
-                self._json({"error": "No active PTT line is set in direwolf.conf, so the test frame was not sent."}, 409)
-                return
         try:
             if kind == "test":
                 source = conf.active_directives(current)["MYCALL"][0]["args"][0].strip().upper()
@@ -742,6 +738,9 @@ class Handler(BaseHTTPRequestHandler):
             problem = "The packet's source callsign is empty or the placeholder N0CALL. Use your own callsign."
         if problem:
             self._json({"error": problem + " Nothing was sent."}, 409)
+            return
+        if not any(item["args"] for item in conf.active_directives(current if exists else "").get("PTT", [])):
+            self._json({"error": "No active PTT line is set in direwolf.conf, so nothing was sent."}, 409)
             return
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
@@ -1086,7 +1085,8 @@ class Handler(BaseHTTPRequestHandler):
         content = data.get("content")
         if not isinstance(content, str):
             return None, "No configuration content was provided."
-        return bbs.restore_secrets(content, current), None
+        restored, problem = bbs.restore_secrets(content, current)
+        return restored, problem
 
     def _bpq_preview(self, data: dict) -> None:
         """Validate proposed LinBPQ configuration and return a diff with passwords hidden."""
@@ -1541,7 +1541,7 @@ def restore_masked_passcode(proposed: str, current: str) -> str:
     out = []
     for raw in proposed.splitlines(keepends=True):
         if re.match(r"^\s*IGLOGIN\s+\S+\s+\*{8}\s*(?:#.*)?$", raw.rstrip("\r\n"), re.I):
-            raw = re.sub(r"(^\s*IGLOGIN\s+\S+\s+)\*{8}", r"\g<1>" + current_login, raw, count=1, flags=re.I)
+            raw = re.sub(r"(^\s*IGLOGIN\s+\S+\s+)\*{8}", lambda m: m.group(1) + current_login, raw, count=1, flags=re.I)
         out.append(raw)
     return "".join(out)
 

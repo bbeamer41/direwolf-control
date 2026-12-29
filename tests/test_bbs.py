@@ -67,9 +67,10 @@ class BBSTests(unittest.TestCase):
         masked = bbs.mask_secrets(BPQ)
         self.assertNotIn("s3cret-value", masked)
         self.assertIn("PASSWORD=********", masked)
-        self.assertEqual(bbs.restore_secrets(masked, BPQ), BPQ)
+        self.assertEqual(bbs.restore_secrets(masked, BPQ), (BPQ, None))
         changed = masked.replace("MAXSESSIONS=10", "MAXSESSIONS=5")
-        restored = bbs.restore_secrets(changed, BPQ)
+        restored, problem = bbs.restore_secrets(changed, BPQ)
+        self.assertIsNone(problem)
         self.assertIn("s3cret-value", restored)
         self.assertIn("MAXSESSIONS=5", restored)
 

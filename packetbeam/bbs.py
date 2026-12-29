@@ -245,20 +245,62 @@ def mask_secrets(text: str) -> str:
     return SECRET_LINE.sub(lambda m: m.group(1) + "********", text)
 
 
-def restore_secrets(proposed: str, current: str) -> str:
-    """Put back saved passwords where the proposal still shows the mask."""
-    current_values = [m.group(2) for m in SECRET_LINE.finditer(current)]
-    index = 0
+def _secret_entries(text: str) -> list[tuple[str, str, str]]:
+    """Return (kind, identity, value) for each password line, in file order."""
+    entries = []
+    for match in SECRET_LINE.finditer(text):
+        prefix = match.group(1)
+        if prefix.lstrip().upper().startswith("USER"):
+            identity = prefix.split("=", 1)[1].rsplit(",", 1)[0].strip().casefold()
+            entries.append(("user", identity, match.group(2)))
+        else:
+            entries.append(("password", "", match.group(2)))
+    return entries
+
+
+def restore_secrets(proposed: str, current: str) -> tuple[str, str | None]:
+    """Put back saved passwords where the proposal still shows the mask.
+
+    A masked USER line is matched to the saved user of the same name. Masked
+    PASSWORD lines are matched in order, and only when the number of PASSWORD
+    lines is unchanged. If a mask cannot be matched safely, the text is returned
+    with an error so the caller can refuse to save it.
+    """
+    saved = _secret_entries(current)
+    saved_passwords = [value for kind, _, value in saved if kind == "password"]
+    saved_users: dict[str, list[str]] = {}
+    for kind, identity, value in saved:
+        if kind == "user":
+            saved_users.setdefault(identity, []).append(value)
+    proposed_passwords = sum(1 for kind, _, _ in _secret_entries(proposed) if kind == "password")
+    password_index = 0
+    problem = None
 
     def repl(match: re.Match) -> str:
-        nonlocal index
-        value = current_values[index] if index < len(current_values) else ""
-        index += 1
-        if match.group(2) == "********":
-            return match.group(1) + value
-        return match.group(0)
+        nonlocal password_index, problem
+        prefix = match.group(1)
+        masked = match.group(2) == "********"
+        if prefix.lstrip().upper().startswith("USER"):
+            identity = prefix.split("=", 1)[1].rsplit(",", 1)[0].strip().casefold()
+            if not masked:
+                return match.group(0)
+            values = saved_users.get(identity) or []
+            if len(values) != 1:
+                problem = "A hidden user password could not be matched to the saved configuration. Type that password again, then save."
+                return match.group(0)
+            return prefix + values[0]
+        if not masked:
+            password_index += 1
+            return match.group(0)
+        if proposed_passwords != len(saved_passwords) or password_index >= len(saved_passwords):
+            problem = "A hidden node password could not be matched because the PASSWORD lines changed. Type the password again, then save."
+            password_index += 1
+            return match.group(0)
+        value = saved_passwords[password_index]
+        password_index += 1
+        return prefix + value
 
-    return SECRET_LINE.sub(repl, proposed)
+    return SECRET_LINE.sub(repl, proposed), problem
 
 
 def _active_lines(text: str) -> list[tuple[int, str]]:
@@ -280,6 +322,8 @@ def validate_bpq(text: str) -> list[dict]:
 
     if "\x00" in text:
         add("error", 0, "The file contains a NUL byte.")
+    if any((ord(ch) < 32 and ch not in "\t\n\r") or ord(ch) == 127 for ch in text):
+        add("error", 0, "The file contains a control character that is not allowed.")
     active = _active_lines(text)
     node = [n for n, l in active if l.upper().startswith("NODECALL")]
     if not node:
