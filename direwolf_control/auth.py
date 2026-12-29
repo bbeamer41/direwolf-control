@@ -1,4 +1,8 @@
-"""Password hashing, sessions, and login rate limiting."""
+"""Password hashing, browser sessions, and login rate limiting.
+
+Only PBKDF2 password hashes are stored on disk. Sessions and failed-login
+records live in memory, so restarting the dashboard signs everyone out.
+"""
 
 from __future__ import annotations
 
@@ -20,6 +24,7 @@ MAX_PASSWORD_LEN = 256
 
 
 def hash_password(password: str, salt: bytes | None = None, iterations: int = ITERATIONS) -> str:
+    """Return a salted PBKDF2-SHA256 hash with its algorithm, iteration count, and salt."""
     if salt is None:
         salt = secrets.token_bytes(16)
     digest = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations)
@@ -27,6 +32,11 @@ def hash_password(password: str, salt: bytes | None = None, iterations: int = IT
 
 
 def verify_password(password: str, stored: str) -> bool:
+    """Check a password against a stored hash. Malformed hashes and oversized passwords fail.
+
+    The allowed iteration range prevents a damaged settings file from making
+    verification trivially weak or extremely slow. Comparison takes constant time.
+    """
     if len(password) > MAX_PASSWORD_LEN:
         return False
     try:
@@ -45,6 +55,11 @@ def verify_password(password: str, stored: str) -> bool:
 
 
 def load_env(path: str) -> dict[str, str]:
+    """Read the dashboard settings file, returning an empty mapping if it cannot be read.
+
+    The installed settings file is readable only by root; the service receives
+    its values from systemd instead.
+    """
     values: dict[str, str] = {}
     file = Path(path)
     try:
@@ -61,6 +76,7 @@ def load_env(path: str) -> dict[str, str]:
 
 
 def write_env(path: str, values: dict[str, str]) -> None:
+    """Atomically replace the dashboard settings file and restrict it to its owner."""
     lines = [f"{key}={value}" for key, value in values.items()]
     tmp = path + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
@@ -73,11 +89,13 @@ def write_env(path: str, values: dict[str, str]) -> None:
 
 
 class Sessions:
+    """In-memory login sessions, safe to use from multiple request threads."""
     def __init__(self) -> None:
         self._sessions: dict[str, dict] = {}
         self._lock = threading.Lock()
 
     def create(self) -> tuple[str, str]:
+        """Create a session and return its cookie token and separate CSRF token."""
         token = secrets.token_urlsafe(32)
         csrf = secrets.token_urlsafe(32)
         now = time.time()
@@ -86,6 +104,7 @@ class Sessions:
         return token, csrf
 
     def get(self, token: str | None) -> dict | None:
+        """Return a valid session and refresh its activity time, or remove and reject an expired one."""
         if not token:
             return None
         now = time.time()
@@ -100,21 +119,25 @@ class Sessions:
             return session
 
     def drop(self, token: str | None) -> None:
+        """End one session, for example when the user signs out."""
         if token:
             with self._lock:
                 self._sessions.pop(token, None)
 
     def drop_all(self) -> None:
+        """End every session. Used after the password changes."""
         with self._lock:
             self._sessions.clear()
 
 
 class RateLimit:
+    """Limit failed sign-in attempts per client address."""
     def __init__(self) -> None:
         self._failures: dict[str, list[float]] = {}
         self._lock = threading.Lock()
 
     def blocked(self, ip: str) -> bool:
+        """Return True if this address has reached the failure limit within the current window."""
         now = time.time()
         with self._lock:
             recent = [t for t in self._failures.get(ip, []) if now - t < WINDOW]
@@ -125,6 +148,7 @@ class RateLimit:
             return len(recent) >= MAX_FAILURES
 
     def fail(self, ip: str) -> None:
+        """Record a failed attempt, evicting the least recently failed address if the table is full."""
         with self._lock:
             if len(self._failures) >= MAX_TRACKED_IPS and ip not in self._failures:
                 oldest = min(self._failures, key=lambda key: self._failures[key][-1])
@@ -132,5 +156,6 @@ class RateLimit:
             self._failures.setdefault(ip, []).append(time.time())
 
     def clear(self, ip: str) -> None:
+        """Forget previous failures after a successful sign-in."""
         with self._lock:
             self._failures.pop(ip, None)

@@ -1,4 +1,8 @@
-"""Build AX.25 UI frames and KISS encapsulation for APRS."""
+"""Build AX.25 UI frames and KISS encapsulation for APRS.
+
+These functions only encode data. Sending the resulting bytes to Dire Wolf
+is handled by the server after the user authorizes a transmission.
+"""
 
 from __future__ import annotations
 
@@ -13,10 +17,12 @@ CALL_RE = re.compile(r"^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$", re.I)
 
 
 class PacketError(ValueError):
+    """Raised when a callsign, path, or packet body cannot be encoded."""
     pass
 
 
 def parse_call(value: str) -> tuple[str, int]:
+    """Split a callsign such as N0CALL-10 into an uppercase callsign and an SSID from 0 to 15."""
     value = value.strip().upper()
     if value.endswith("*"):
         value = value[:-1]
@@ -29,6 +35,11 @@ def parse_call(value: str) -> tuple[str, int]:
 
 
 def encode_address(call: str, ssid: int, last: bool, repeated: bool = False) -> bytes:
+    """Encode one seven-byte AX.25 address.
+
+    Each address character is shifted left by one bit. The lowest bit of the
+    SSID byte marks the final address in the header.
+    """
     call = call.upper()
     if not re.fullmatch(r"[A-Z0-9]{1,6}", call):
         raise PacketError(f"{call} is not a valid callsign.")
@@ -44,6 +55,11 @@ def encode_address(call: str, ssid: int, last: bool, repeated: bool = False) -> 
 
 
 def ui_frame(source: str, dest: str, path: list[str], info: str) -> bytes:
+    """Build an AX.25 unnumbered information frame.
+
+    AX.25 stores the destination address before the source address, followed
+    by up to eight digipeaters. Dire Wolf adds the frame check sequence itself.
+    """
     src_call, src_ssid = parse_call(source)
     dst_call, dst_ssid = parse_call(dest)
     digis = [parse_call(p) for p in path]
@@ -66,6 +82,11 @@ def ui_frame(source: str, dest: str, path: list[str], info: str) -> bytes:
 
 
 def kiss_wrap(frame: bytes, channel: int = 0) -> bytes:
+    """Wrap a frame for a KISS TCP connection.
+
+    FEND bytes delimit the frame, so any FEND or FESC byte inside the data must
+    be escaped. The command byte holds the radio channel in its upper four bits.
+    """
     if not 0 <= channel <= 15:
         raise PacketError("KISS channel must be 0 through 15.")
     out = bytearray([FEND, (channel & 0x0F) << 4])
@@ -81,9 +102,14 @@ def kiss_wrap(frame: bytes, channel: int = 0) -> bytes:
 
 
 def parse_tnc2(line: str) -> tuple[str, str, list[str], str]:
+    """Parse SOURCE>DEST,PATH:information into its four parts.
+
+    Only the first colon separates the header because APRS information can
+    contain additional colons.
+    """
     line = line.strip()
     if ">" not in line or ":" not in line:
-        raise PacketError("Use TNC2 format, for example K5LEB>APDW18,WIDE1-1:hello.")
+        raise PacketError("Use TNC2 format, for example N0CALL>APDW18,WIDE1-1:hello.")
     header, info = line.split(":", 1)
     source, rest = header.split(">", 1)
     parts = [p.strip() for p in rest.split(",") if p.strip()]
@@ -99,6 +125,7 @@ def parse_tnc2(line: str) -> tuple[str, str, list[str], str]:
 
 
 def aprs_message_info(addressee: str, text: str, msgid: str | None = None) -> str:
+    """Build an APRS message body. The addressee field is always nine characters wide."""
     addressee = addressee.strip().upper()
     parse_call(addressee)
     if not text:

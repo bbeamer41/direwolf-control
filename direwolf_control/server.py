@@ -1,4 +1,9 @@
-"""Direwolf Control HTTP server. Python standard library only."""
+"""Direwolf Control HTTP server. Python standard library only.
+
+Handler serves the browser interface and JSON API. It rejects clients outside
+the allowed private networks, requires a login for API access, and checks a
+CSRF token before changing anything. Host operations are delegated to system.py.
+"""
 
 from __future__ import annotations
 
@@ -45,6 +50,10 @@ sse_slots = threading.BoundedSemaphore(SSE_LIMIT)
 
 
 def client_allowed(addr: str) -> bool:
+    """Allow only loopback, private LAN, and Tailscale addresses.
+
+    The direct connection address is used; forwarded headers are not trusted.
+    """
     try:
         ip = ipaddress.ip_address(addr)
     except ValueError:
@@ -55,6 +64,7 @@ def client_allowed(addr: str) -> bool:
 
 
 def reload_settings() -> None:
+    """Load dashboard settings, preserving in-memory values when the root-only file cannot be read."""
     global settings
     loaded = load_env(ENV_PATH)
     merged = dict(settings)
@@ -69,14 +79,17 @@ def reload_settings() -> None:
 
 
 def conf_path() -> str:
+    """Return the configuration path displayed to the user."""
     return settings.get("DIREWOLF_CONF", "/etc/direwolf.conf")
 
 
 def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
+    """Encode a response payload as JSON and return status, bytes, and content type."""
     return status, json.dumps(payload).encode("utf-8"), "application/json; charset=utf-8"
 
 
 class Handler(BaseHTTPRequestHandler):
+    """Handle browser and API requests for one connection."""
     server_version = "DirewolfControl/0.1.1"
     sys_version = ""
     timeout = 30
@@ -88,12 +101,14 @@ class Handler(BaseHTTPRequestHandler):
         return self.client_address[0]
 
     def _deny_if_remote(self) -> bool:
+        """Reject requests from addresses outside the allowed networks."""
         if client_allowed(self._peer()):
             return False
         self._send(403, b"Forbidden\n", "text/plain; charset=utf-8")
         return True
 
     def _send(self, status: int, body: bytes, content_type: str, headers: dict | None = None) -> None:
+        """Send a response with security and cache-control headers."""
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
@@ -117,6 +132,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(status, body, ctype, headers)
 
     def _cookie_token(self) -> str | None:
+        """Extract the session token from the request cookie."""
         raw = self.headers.get("Cookie", "")
         cookie = SimpleCookie()
         try:
@@ -130,6 +146,7 @@ class Handler(BaseHTTPRequestHandler):
         return sessions.get(self._cookie_token())
 
     def _require_auth(self) -> dict | None:
+        """Return the current session, or send a 401 response and return None."""
         session = self._session()
         if not session:
             self._json({"error": "Please sign in.", "login_required": True}, 401)
@@ -137,6 +154,7 @@ class Handler(BaseHTTPRequestHandler):
         return session
 
     def _require_csrf(self, session: dict) -> bool:
+        """Verify that a state-changing request carries the session's CSRF token."""
         sent = self.headers.get("X-CSRF-Token", "")
         if not sent or not hmac.compare_digest(sent, session["csrf"]):
             self._json({"error": "The request was missing a valid security token. Reload the page and try again."}, 403)
@@ -144,6 +162,7 @@ class Handler(BaseHTTPRequestHandler):
         return True
 
     def _read_json(self) -> dict | None:
+        """Read a size-limited JSON object from the request body."""
         raw_length = self.headers.get("Content-Length", "0") or "0"
         try:
             length = int(raw_length)
@@ -165,9 +184,11 @@ class Handler(BaseHTTPRequestHandler):
         return data
 
     def do_HEAD(self) -> None:
+        """Serve headers for a GET route; _send omits the body for HEAD requests."""
         self.do_GET()
 
     def do_GET(self) -> None:
+        """Serve public static files and authenticated read-only API requests."""
         if self._deny_if_remote():
             return
         parsed = urlparse(self.path)
@@ -227,6 +248,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"error": "Not found."}, 404)
 
     def do_POST(self) -> None:
+        """Authenticate and authorize a request before dispatching a state-changing or sensitive operation."""
         if self._deny_if_remote():
             return
         parsed = urlparse(self.path)
@@ -293,6 +315,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"error": "Not found."}, 404)
 
     def _static(self, name: str, content_type: str) -> None:
+        """Serve a file from the static directory, refusing paths outside it."""
         target = (STATIC / name).resolve()
         if STATIC.resolve() not in target.parents and target != STATIC.resolve():
             self._send(404, b"Not found\n", "text/plain; charset=utf-8")
@@ -303,6 +326,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, target.read_bytes(), content_type)
 
     def _login(self) -> None:
+        """Verify the dashboard password and issue a new session cookie."""
         ip = self._peer()
         if limiter.blocked(ip):
             self._json({"error": "Too many failed sign-in attempts. Wait five minutes and try again."}, 429)
@@ -328,6 +352,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"ok": True, "csrf": csrf, "setup_complete": setup_complete()}, headers={"Set-Cookie": cookie})
 
     def _service(self, data: dict) -> None:
+        """Run a confirmed start, stop, or restart action for Dire Wolf."""
         action = str(data.get("action", ""))
         if action not in {"start", "stop", "restart"}:
             self._json({"error": "Choose start, stop, or restart."}, 400)
@@ -346,6 +371,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json(payload, 200 if ok else 500)
 
     def _proposed_content(self, data: dict, current: str) -> tuple[str | None, str | None]:
+        """Extract proposed configuration text, restoring the saved passcode if the user left its mask unchanged."""
         if "content" in data:
             content = data.get("content")
             if not isinstance(content, str):
@@ -357,6 +383,7 @@ class Handler(BaseHTTPRequestHandler):
         return None, "No configuration content was provided."
 
     def _preview(self, data: dict) -> None:
+        """Validate proposed configuration and return a diff with passcodes hidden. Nothing is saved."""
         exists, current, err = system.read_conf()
         if err:
             self._json({"error": friendly_conf_error(err)}, 500)
@@ -376,6 +403,10 @@ class Handler(BaseHTTPRequestHandler):
         })
 
     def _save(self, data: dict) -> None:
+        """Save a confirmed, valid configuration through the backup-creating helper.
+
+        Saving records that setup is complete but never restarts Dire Wolf.
+        """
         if data.get("confirm") is not True:
             self._json({"error": "Review the diff and confirm the save."}, 400)
             return
@@ -414,6 +445,10 @@ class Handler(BaseHTTPRequestHandler):
         })
 
     def _forms_preview(self, data: dict) -> None:
+        """Turn form or wizard values into a proposed configuration without saving it.
+
+        Each replacement must be a single line so a form value cannot add extra directives.
+        """
         exists, current, err = system.read_conf()
         if err:
             self._json({"error": friendly_conf_error(err)}, 500)
@@ -456,6 +491,11 @@ class Handler(BaseHTTPRequestHandler):
         })
 
     def _send_packet(self, data: dict) -> None:
+        """Encode an explicitly authorized packet and deliver it to the local Dire Wolf KISS port.
+
+        A successful response means only that Dire Wolf received the frame, not that
+        another radio station received it.
+        """
         if data.get("authorize_transmission") is not True:
             self._json({"error": "Sending was not authorized. Check the box that says you are authorizing an on-air transmission."}, 400)
             return
@@ -498,6 +538,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"ok": True, "message": f"The frame was handed to Dire Wolf on KISS port {port}."})
 
     def _change_password(self, data: dict) -> None:
+        """Verify and replace the dashboard password, update the running server, and sign out all sessions."""
         current = str(data.get("current", ""))
         new = str(data.get("new", ""))
         if len(new) < 12:
@@ -519,6 +560,7 @@ class Handler(BaseHTTPRequestHandler):
         )
 
     def _events(self) -> None:
+        """Limit concurrent live log streams and release the slot when the stream ends."""
         if not sse_slots.acquire(blocking=False):
             self._json({"error": "Too many live log connections are open. Close another tab and try again."}, 429)
             return
@@ -528,6 +570,7 @@ class Handler(BaseHTTPRequestHandler):
             sse_slots.release()
 
     def _events_open(self) -> None:
+        """Send Server-Sent Events headers and begin streaming Dire Wolf logs."""
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store")
@@ -540,6 +583,10 @@ class Handler(BaseHTTPRequestHandler):
             stop.set()
 
     def _stream_logs(self, stop: threading.Event) -> None:
+        """Forward recent and new Dire Wolf journal lines to the browser.
+
+        The journalctl child process is stopped when the browser disconnects.
+        """
         import subprocess
         proc = subprocess.Popen(
             ["journalctl", "-u", "direwolf", "-f", "-n", "80", "-o", "short-iso", "--no-pager"],
@@ -576,6 +623,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def restore_masked_passcode(proposed: str, current: str) -> str:
+    """Replace an unchanged passcode placeholder with the passcode from the current active IGLOGIN line."""
     current_login = None
     for item in conf.parse_lines(current):
         if item.directive == "IGLOGIN" and len(item.args) >= 2:
@@ -592,15 +640,18 @@ def restore_masked_passcode(proposed: str, current: str) -> str:
 
 
 def setup_complete() -> bool:
+    """Return whether a configuration has previously been saved through the dashboard."""
     return (STATE_DIR / "setup-complete").exists()
 
 
 def mark_setup_complete() -> None:
+    """Record that the user saved a configuration, so the setup wizard no longer opens automatically."""
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     (STATE_DIR / "setup-complete").write_text("done\n", encoding="utf-8")
 
 
 def status_payload() -> dict:
+    """Collect service and configuration status for the Status page."""
     state = system.unit_state()
     exists, text, err = system.read_conf()
     state["conf_path"] = conf_path()
@@ -617,6 +668,7 @@ def status_payload() -> dict:
 
 
 def config_payload(reveal: bool) -> dict:
+    """Return the configuration, validation results, and backup list, hiding the passcode unless revealed."""
     exists, text, err = system.read_conf()
     if err:
         return {"error": friendly_conf_error(err), "path": conf_path()}
@@ -632,6 +684,7 @@ def config_payload(reveal: bool) -> dict:
 
 
 def audio_payload() -> dict:
+    """Collect audio, USB, and serial device information and the corresponding configured settings."""
     audio = system.alsa_devices()
     usb = system.usb_devices()
     serial = system.serial_candidates()
@@ -649,6 +702,7 @@ def audio_payload() -> dict:
 
 
 def forms_payload() -> dict:
+    """Return beacon, digipeater, and iGate settings for the form pages, with the passcode hidden."""
     exists, text, err = system.read_conf()
     if err:
         return {"error": friendly_conf_error(err)}
@@ -676,6 +730,7 @@ def forms_payload() -> dict:
 
 
 def health_payload() -> dict:
+    """Run read-only checks and return plain-language results and suggestions."""
     state = system.unit_state()
     exists, text, err = system.read_conf()
     audio = system.alsa_devices()
@@ -752,6 +807,7 @@ def health_payload() -> dict:
 
 
 def classify_log(line: str) -> dict:
+    """Identify decoded packets and extract receive levels from a Dire Wolf log line."""
     level = None
     match = LEVEL_RE.search(line)
     if match:
@@ -765,6 +821,7 @@ def classify_log(line: str) -> dict:
 
 
 def friendly_service_error(message: str) -> str:
+    """Turn common service-control errors into messages that suggest a fix."""
     low = message.lower()
     if "not found" in low or "could not be found" in low:
         return "The Dire Wolf service was not found on this machine."
@@ -776,6 +833,7 @@ def friendly_service_error(message: str) -> str:
 
 
 def friendly_conf_error(message: str) -> str:
+    """Explain configuration access errors caused by missing sudo permissions."""
     if "sudo" in message.lower():
         return "The dashboard could not use its configuration helper. Check the sudoers rule for direwolfctl."
     return message or "The configuration could not be read."
@@ -833,6 +891,7 @@ TEMPLATES = {
 
 
 def serve() -> None:
+    """Load settings and run the multithreaded dashboard server."""
     reload_settings()
     bind = settings.get("BIND", "0.0.0.0")
     port = int(settings.get("PORT", "8765"))
@@ -842,6 +901,11 @@ def serve() -> None:
 
 
 def set_password() -> int:
+    """Prompt an administrator for a new dashboard password and store its hash.
+
+    The running service receives its settings at startup, so it must be restarted
+    to use a password changed with this command.
+    """
     if os.geteuid() != 0:
         print("Run set-password as root, for example: sudo direwolf-control set-password", file=sys.stderr)
         return 1
@@ -863,6 +927,7 @@ def set_password() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Handle command-line arguments. With no command, start the dashboard server."""
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "set-password":
         return set_password()

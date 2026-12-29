@@ -1,5 +1,11 @@
 #!/usr/bin/python3
-"""Root helper for Direwolf Control. Fixed operations only."""
+"""Root helper for Direwolf Control. Fixed operations only.
+
+The dashboard calls this root-owned program through sudo. Commands are
+restricted, file paths cannot be supplied by the caller, and symbolic links
+are refused so the helper cannot be redirected to another system file.
+This helper never starts or stops Dire Wolf.
+"""
 from __future__ import annotations
 
 import os
@@ -19,6 +25,7 @@ HASH_RE = re.compile(r"^pbkdf2_sha256\$[0-9]{5,8}\$[0-9a-f]{32}\$[0-9a-f]{64}$")
 
 
 def load_conf_path() -> Path:
+    """Get the configuration path from the root-owned settings file, defaulting to /etc/direwolf.conf."""
     if ENV.exists() and not ENV.is_symlink():
         for line in ENV.read_text(encoding="utf-8").splitlines():
             if line.startswith("DIREWOLF_CONF="):
@@ -29,6 +36,7 @@ def load_conf_path() -> Path:
 
 
 def _is_symlink(path: Path) -> bool:
+    """Return whether a path is a symbolic link, including a broken one."""
     try:
         return stat.S_ISLNK(os.lstat(path).st_mode)
     except FileNotFoundError:
@@ -36,6 +44,10 @@ def _is_symlink(path: Path) -> bool:
 
 
 def _read_regular(path: Path) -> bytes:
+    """Read a size-limited regular file without following symbolic links.
+
+    One extra byte is read to detect files larger than the allowed limit.
+    """
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     fd = os.open(path, flags)
     try:
@@ -59,6 +71,7 @@ def _read_regular(path: Path) -> bytes:
 
 
 def read_conf() -> int:
+    """Print OK followed by the configuration, or MISSING if the file does not exist."""
     path = load_conf_path()
     if _is_symlink(path):
         print("Refusing to read a symlink.", file=sys.stderr)
@@ -78,6 +91,7 @@ def read_conf() -> int:
 
 
 def _unique_backup() -> Path:
+    """Choose an unused timestamped backup name, adding a numeric suffix for saves in the same second."""
     stamp = time.strftime("%Y%m%d-%H%M%S")
     candidate = BACKUPS / f"direwolf.conf.{stamp}"
     index = 1
@@ -90,6 +104,7 @@ def _unique_backup() -> Path:
 
 
 def _write_exclusive(path: Path, data: bytes, mode: int) -> None:
+    """Create a new file, refusing to overwrite an existing file or follow a symbolic link."""
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
     fd = os.open(path, flags, mode)
     try:
@@ -101,6 +116,11 @@ def _write_exclusive(path: Path, data: bytes, mode: int) -> None:
 
 
 def write_conf() -> int:
+    """Back up the current configuration, then atomically replace it with data from standard input.
+
+    If the backup fails, the live file is left unchanged. The replacement keeps
+    the original file's owner and permissions, and its name is printed to the caller.
+    """
     data = sys.stdin.buffer.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         print("Configuration is larger than 256 KB.", file=sys.stderr)
@@ -162,6 +182,7 @@ def write_conf() -> int:
 
 
 def list_backups() -> int:
+    """Print backup names, newest first."""
     if not BACKUPS.exists() or _is_symlink(BACKUPS):
         return 0
     names = sorted(
@@ -174,6 +195,7 @@ def list_backups() -> int:
 
 
 def read_backup(name: str) -> int:
+    """Print one backup after validating its name."""
     if not BACKUP_RE.fullmatch(name):
         print("Invalid backup name.", file=sys.stderr)
         return 2
@@ -207,6 +229,7 @@ def holders() -> int:
 
 
 def update_hash() -> int:
+    """Replace the stored dashboard password hash with a validated PBKDF2 hash from standard input."""
     value = sys.stdin.read(400).strip()
     if not HASH_RE.fullmatch(value):
         print("Invalid password hash.", file=sys.stderr)
@@ -237,6 +260,7 @@ def update_hash() -> int:
 
 
 def main() -> int:
+    """Dispatch only the exact commands and argument counts this helper supports."""
     if os.geteuid() != 0:
         print("This helper must run as root.", file=sys.stderr)
         return 1

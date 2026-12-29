@@ -47,6 +47,7 @@ MAX_CONF_BYTES = 256 * 1024
 
 @dataclass
 class Issue:
+    """A validation error or warning. Line 0 refers to the whole file."""
     line: int
     level: str  # "error" or "warning"
     message: str
@@ -57,6 +58,7 @@ class Issue:
 
 @dataclass
 class ParsedLine:
+    """One configuration line, preserving the original text for display."""
     number: int
     raw: str
     directive: str | None
@@ -94,6 +96,7 @@ def split_args(rest: str) -> list[str]:
 
 
 def parse_lines(text: str) -> list[ParsedLine]:
+    """Parse configuration text into numbered lines, leaving comments and blank lines inactive."""
     parsed: list[ParsedLine] = []
     for number, raw in enumerate(text.splitlines(), start=1):
         stripped = raw.strip()
@@ -108,6 +111,7 @@ def parse_lines(text: str) -> list[ParsedLine]:
 
 
 def _port_ok(value: str) -> bool:
+    """Return True for a TCP port number. Dire Wolf uses 0 to disable a port."""
     if not value.isdigit():
         return False
     port = int(value)
@@ -115,6 +119,10 @@ def _port_ok(value: str) -> bool:
 
 
 def validate(text: str) -> list[Issue]:
+    """Check configuration text without running Dire Wolf or writing files.
+
+    Errors prevent saving. Warnings are shown to the user but still allow saving.
+    """
     issues: list[Issue] = []
     if "\x00" in text:
         issues.append(Issue(0, "error", "The file contains a NUL byte and is not a text configuration."))
@@ -138,7 +146,7 @@ def validate(text: str) -> list[Issue]:
         if d == "MYCALL":
             saw_mycall = True
             if not args:
-                issues.append(Issue(item.number, "error", "MYCALL needs a callsign, for example MYCALL K5LEB-7."))
+                issues.append(Issue(item.number, "error", "MYCALL needs a callsign, for example MYCALL N0CALL-7."))
             elif not CALL_RE.match(args[0]):
                 issues.append(Issue(
                     item.number, "error",
@@ -220,6 +228,7 @@ def mask_iglogin(text: str) -> str:
 
 
 def unified_diff(old: str, new: str, path: str) -> str:
+    """Return a unified diff between the current file and a proposed version."""
     old_lines = old.splitlines(keepends=True)
     new_lines = new.splitlines(keepends=True)
     diff = difflib.unified_diff(old_lines, new_lines, fromfile=path, tofile=path + " (proposed)")
@@ -227,6 +236,7 @@ def unified_diff(old: str, new: str, path: str) -> str:
 
 
 def active_directives(text: str) -> dict[str, list[dict]]:
+    """Group uncommented configuration lines by uppercase directive name."""
     found: dict[str, list[dict]] = {}
     for item in parse_lines(text):
         if item.directive is None:
@@ -240,6 +250,7 @@ def active_directives(text: str) -> dict[str, list[dict]]:
 
 
 def kiss_port(text: str) -> int:
+    """Return the first valid KISSPORT value, or Dire Wolf's default of 8001. Zero means disabled."""
     for item in parse_lines(text):
         if item.directive == "KISSPORT" and item.args and item.args[0].isdigit():
             port = int(item.args[0])
@@ -305,4 +316,5 @@ def replace_directives(text: str, replacements: dict[str, list[str] | None]) -> 
 
 
 def set_single(text: str, directive: str, line: str | None) -> str:
+    """Replace all active lines for one directive, or remove them when line is None."""
     return replace_directives(text, {directive: None if line is None else [line]})

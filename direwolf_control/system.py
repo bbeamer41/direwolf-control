@@ -1,4 +1,9 @@
-"""Host inspection and the narrow privileged operations."""
+"""Inspect the host and run the dashboard's limited privileged operations.
+
+Device detection only lists devices and reads system metadata. It never opens
+a serial port, plays audio, or writes to a PTT device, because opening a serial
+port can toggle control lines and key a radio.
+"""
 
 from __future__ import annotations
 
@@ -13,6 +18,7 @@ UNIT = "direwolf.service"
 
 
 def run(args: list[str], timeout: float = 8, input_text: str | None = None) -> subprocess.CompletedProcess:
+    """Run a command from an argument list without a shell, capturing its output and enforcing a timeout."""
     return subprocess.run(
         args,
         input=input_text,
@@ -24,10 +30,12 @@ def run(args: list[str], timeout: float = 8, input_text: str | None = None) -> s
 
 
 def direwolf_installed() -> bool:
+    """Return whether the Dire Wolf program is present."""
     return shutil.which("direwolf") is not None or Path("/usr/bin/direwolf").exists()
 
 
 def package_version() -> str | None:
+    """Read the installed Debian or Ubuntu package version without running Dire Wolf."""
     if not shutil.which("dpkg-query"):
         return None
     proc = run(["dpkg-query", "-W", "-f=${Version}", "direwolf"])
@@ -37,6 +45,7 @@ def package_version() -> str | None:
 
 
 def unit_state() -> dict:
+    """Read the Dire Wolf systemd state without changing the service."""
     proc = run([
         "systemctl", "show", UNIT,
         "-p", "LoadState", "-p", "ActiveState", "-p", "SubState",
@@ -63,6 +72,7 @@ def unit_state() -> dict:
 
 
 def service_action(action: str) -> tuple[bool, str]:
+    """Start, stop, or restart only the Dire Wolf service through the allowed sudo rules."""
     if action not in {"start", "stop", "restart"}:
         return False, "Unknown action."
     proc = run(["sudo", "-n", "/usr/bin/systemctl", action, UNIT], timeout=30)
@@ -73,6 +83,7 @@ def service_action(action: str) -> tuple[bool, str]:
 
 
 def helper(command: str, input_text: str | None = None, timeout: float = 15) -> subprocess.CompletedProcess:
+    """Call one command on the fixed root helper. Configuration and password data go through standard input."""
     return run(["sudo", "-n", HELPER, command], timeout=timeout, input_text=input_text)
 
 
@@ -90,6 +101,10 @@ def read_conf() -> tuple[bool, str, str]:
 
 
 def write_conf(text: str) -> tuple[bool, str]:
+    """Save the configuration through the root helper, which creates a backup first.
+
+    Returns success and either the backup name or an error message.
+    """
     proc = helper("write-conf", input_text=text, timeout=20)
     if proc.returncode != 0:
         return False, (proc.stderr or proc.stdout or "Could not save the configuration.").strip()
@@ -97,6 +112,7 @@ def write_conf(text: str) -> tuple[bool, str]:
 
 
 def list_backups() -> list[str]:
+    """Return available configuration backup names, or an empty list if listing fails."""
     proc = helper("list-backups")
     if proc.returncode != 0:
         return []
@@ -104,6 +120,7 @@ def list_backups() -> list[str]:
 
 
 def read_backup(name: str) -> tuple[bool, str]:
+    """Read a backup after checking that its name matches the helper's naming scheme."""
     if not re.fullmatch(r"direwolf\.conf\.[0-9]{8}-[0-9]{6}(?:-[0-9]{1,3})?", name):
         return False, "Invalid backup name."
     proc = run(["sudo", "-n", HELPER, "read-backup", name], timeout=10)
@@ -113,6 +130,7 @@ def read_backup(name: str) -> tuple[bool, str]:
 
 
 def audio_holders() -> str:
+    """Describe processes that currently use sound, serial, or HID devices."""
     proc = helper("holders")
     if proc.returncode != 0:
         return ""
@@ -125,6 +143,11 @@ _CARD_RE = re.compile(
 
 
 def _parse_alsa(output: str, direction: str) -> list[dict]:
+    """Parse arecord or aplay output into device records.
+
+    Both a numeric ALSA name and a name based on the card ID are returned.
+    The card ID is usually more stable across reboots and USB changes.
+    """
     devices = []
     for line in output.splitlines():
         match = _CARD_RE.match(line.strip())
@@ -145,6 +168,7 @@ def _parse_alsa(output: str, direction: str) -> list[dict]:
 
 
 def alsa_devices() -> dict:
+    """List capture and playback devices without recording or playing any sound."""
     capture = run(["arecord", "-l"]) if shutil.which("arecord") else None
     playback = run(["aplay", "-l"]) if shutil.which("aplay") else None
     return {
@@ -156,6 +180,7 @@ def alsa_devices() -> dict:
 
 
 def usb_devices() -> list[dict]:
+    """Read USB device information from sysfs and identify C-Media audio and CP210x serial devices."""
     base = Path("/sys/bus/usb/devices")
     found = []
     if not base.exists():
@@ -192,6 +217,10 @@ def usb_devices() -> list[dict]:
 
 
 def serial_candidates() -> list[dict]:
+    """List serial device paths, preferring stable /dev/serial/by-id links.
+
+    No serial device is opened.
+    """
     found = []
     by_id = Path("/dev/serial/by-id")
     if by_id.is_dir():
@@ -221,6 +250,11 @@ def serial_candidates() -> list[dict]:
 
 
 def detect_digirig(audio: dict, usb: list[dict], serial: list[dict]) -> dict:
+    """Suggest audio and PTT settings when Digirig-like USB devices are present.
+
+    A standard Digirig uses RTS on its separate CP210x serial port. CM108 PTT is
+    suggested only when matching audio is present without that serial adapter.
+    """
     cm108 = [d for d in usb if d.get("kind") == "cm108-audio"]
     cp210 = [d for d in usb if d.get("kind") == "cp210x-serial"]
     audio_match = None
@@ -251,6 +285,7 @@ def detect_digirig(audio: dict, usb: list[dict], serial: list[dict]) -> dict:
 
 
 def listening_ports() -> list[dict]:
+    """List listening TCP sockets so the health check can report possible port conflicts."""
     proc = run(["ss", "-ltn"])
     ports = []
     for line in proc.stdout.splitlines()[1:]:
@@ -267,6 +302,7 @@ def listening_ports() -> list[dict]:
 
 
 def group_members(group: str) -> list[str]:
+    """Return the explicitly listed members of a Linux group."""
     proc = run(["getent", "group", group])
     if proc.returncode != 0:
         return []
@@ -277,6 +313,7 @@ def group_members(group: str) -> list[str]:
 
 
 def user_groups(user: str) -> list[str]:
+    """Return the Linux groups assigned to a user account."""
     proc = run(["id", "-nG", user])
     if proc.returncode != 0:
         return []
