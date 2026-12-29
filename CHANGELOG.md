@@ -1,0 +1,18 @@
+# Changelog
+
+## 0.1.1 - 2026-12-29
+
+- The setup wizard no longer marks setup complete unless the configuration is actually saved.
+- The root configuration helper refuses symlinks, writes atomically, keeps the existing file owner and mode, and gives each backup a unique name.
+- Backup files stay root-only, and the backup directory is mode 0700.
+- Sessions expire after one hour of inactivity, and changing the password signs out existing sessions.
+- A password change now takes effect immediately, even though the service user cannot read the root-only environment file.
+- Form fields reject line breaks, so a form value cannot inject an extra configuration directive.
+- Commented IGLOGIN lines have their passcodes masked too.
+- systemctl status sudo rules require --no-pager.
+- Live log streams are limited to four at a time, and request reads time out after 30 seconds.
+- Mobile layout, focus outlines, and larger tap targets were improved.
+
+## 0.1.0 - 2026-12-29
+
+- First dashboard release for one Dire Wolf machine.

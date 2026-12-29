@@ -89,3 +89,14 @@ Backups are stored in `/var/lib/direwolf-control/backups`.
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Uninstall
+
+This removes the dashboard only. It does not stop or remove Dire Wolf, Graywolf, or Crossbeam.
+
+    sudo systemctl disable --now direwolf-control.service
+    sudo rm -f /etc/systemd/system/direwolf-control.service /etc/sudoers.d/direwolfctl /usr/local/bin/direwolf-control
+    sudo rm -rf /opt/direwolf-control /usr/local/lib/direwolf-control
+    sudo systemctl daemon-reload
+
+Leave /etc/direwolf-control and /var/lib/direwolf-control in place if you want to keep the password hash and configuration backups.
