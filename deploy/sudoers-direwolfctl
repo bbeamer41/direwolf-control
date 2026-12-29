@@ -2,11 +2,11 @@
 direwolfctl ALL=(root) NOPASSWD: /usr/bin/systemctl start direwolf.service
 direwolfctl ALL=(root) NOPASSWD: /usr/bin/systemctl stop direwolf.service
 direwolfctl ALL=(root) NOPASSWD: /usr/bin/systemctl restart direwolf.service
-direwolfctl ALL=(root) NOPASSWD: /usr/bin/systemctl status direwolf.service
+direwolfctl ALL=(root) NOPASSWD: /usr/bin/systemctl --no-pager status direwolf.service
 direwolfctl ALL=(root) NOPASSWD: /usr/bin/systemctl start direwolf-control.service
 direwolfctl ALL=(root) NOPASSWD: /usr/bin/systemctl stop direwolf-control.service
 direwolfctl ALL=(root) NOPASSWD: /usr/bin/systemctl restart direwolf-control.service
-direwolfctl ALL=(root) NOPASSWD: /usr/bin/systemctl status direwolf-control.service
+direwolfctl ALL=(root) NOPASSWD: /usr/bin/systemctl --no-pager status direwolf-control.service
 direwolfctl ALL=(root) NOPASSWD: /usr/local/lib/direwolf-control/dwctl-helper read-conf
 direwolfctl ALL=(root) NOPASSWD: /usr/local/lib/direwolf-control/dwctl-helper write-conf
 direwolfctl ALL=(root) NOPASSWD: /usr/local/lib/direwolf-control/dwctl-helper list-backups

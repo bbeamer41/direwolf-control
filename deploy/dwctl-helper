@@ -1,36 +1,103 @@
 #!/usr/bin/python3
 """Root helper for Direwolf Control. Fixed operations only."""
+from __future__ import annotations
+
 import os
+import re
+import stat
 import sys
 import time
 from pathlib import Path
 
-CONF = Path(os.environ.get("DIREWOLF_CONF", "/etc/direwolf.conf"))
-# The path is fixed by the root-owned environment file, not by the caller.
+# Paths are fixed here, or taken from the root-owned environment file.
+# The caller cannot choose a path.
 ENV = Path("/etc/direwolf-control/control.env")
 BACKUPS = Path("/var/lib/direwolf-control/backups")
 MAX_BYTES = 256 * 1024
+BACKUP_RE = re.compile(r"^direwolf\.conf\.[0-9]{8}-[0-9]{6}(?:-[0-9]{1,3})?$")
+HASH_RE = re.compile(r"^pbkdf2_sha256\$[0-9]{5,8}\$[0-9a-f]{32}\$[0-9a-f]{64}$")
 
 
 def load_conf_path() -> Path:
-    if ENV.exists():
+    if ENV.exists() and not ENV.is_symlink():
         for line in ENV.read_text(encoding="utf-8").splitlines():
             if line.startswith("DIREWOLF_CONF="):
                 value = line.split("=", 1)[1].strip()
-                if value.startswith("/") and ".." not in value:
+                if value.startswith("/") and ".." not in Path(value).parts:
                     return Path(value)
     return Path("/etc/direwolf.conf")
 
 
+def _is_symlink(path: Path) -> bool:
+    try:
+        return stat.S_ISLNK(os.lstat(path).st_mode)
+    except FileNotFoundError:
+        return False
+
+
+def _read_regular(path: Path) -> bytes:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise OSError("not a regular file")
+        chunks = []
+        remaining = MAX_BYTES + 1
+        while remaining > 0:
+            chunk = os.read(fd, min(65536, remaining))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        data = b"".join(chunks)
+    finally:
+        os.close(fd)
+    if len(data) > MAX_BYTES:
+        raise OSError("file is too large")
+    return data
+
+
 def read_conf() -> int:
     path = load_conf_path()
+    if _is_symlink(path):
+        print("Refusing to read a symlink.", file=sys.stderr)
+        return 2
     if not path.exists():
         sys.stdout.write("MISSING\n")
         return 0
-    data = path.read_text(encoding="utf-8", errors="replace")
+    try:
+        data = _read_regular(path)
+    except OSError:
+        print("Could not read the configuration.", file=sys.stderr)
+        return 1
     sys.stdout.write("OK\n")
-    sys.stdout.write(data)
+    sys.stdout.buffer.write(data)
+    sys.stdout.buffer.flush()
     return 0
+
+
+def _unique_backup() -> Path:
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    candidate = BACKUPS / f"direwolf.conf.{stamp}"
+    index = 1
+    while candidate.exists() or _is_symlink(candidate):
+        candidate = BACKUPS / f"direwolf.conf.{stamp}-{index}"
+        index += 1
+        if index > 999:
+            raise OSError("too many backups in the same second")
+    return candidate
+
+
+def _write_exclusive(path: Path, data: bytes, mode: int) -> None:
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, mode)
+    try:
+        os.write(fd, data)
+        os.fsync(fd)
+        os.fchmod(fd, mode)
+    finally:
+        os.close(fd)
 
 
 def write_conf() -> int:
@@ -42,48 +109,92 @@ def write_conf() -> int:
         print("Configuration contains a NUL byte.", file=sys.stderr)
         return 2
     path = load_conf_path()
+    if _is_symlink(path):
+        print("Refusing to write through a symlink.", file=sys.stderr)
+        return 2
+    if path.exists() and not stat.S_ISREG(os.lstat(path).st_mode):
+        print("The configuration path is not a regular file.", file=sys.stderr)
+        return 2
+
     BACKUPS.mkdir(parents=True, exist_ok=True)
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    backup = BACKUPS / f"direwolf.conf.{stamp}"
+    if _is_symlink(BACKUPS):
+        print("Refusing to use a symlink backup directory.", file=sys.stderr)
+        return 2
+    os.chmod(BACKUPS, 0o700)
+
+    try:
+        backup = _unique_backup()
+        if path.exists():
+            previous = _read_regular(path)
+            _write_exclusive(backup, previous, 0o600)
+        else:
+            _write_exclusive(backup, b"# No previous configuration existed.\n", 0o600)
+    except OSError:
+        print("Could not create a backup, so nothing was saved.", file=sys.stderr)
+        return 1
+
+    mode = 0o644
+    uid = 0
+    gid = 0
     if path.exists():
-        backup.write_bytes(path.read_bytes())
-        os.chmod(backup, 0o600)
-    else:
-        backup.write_text("# No previous configuration existed.\n", encoding="utf-8")
-        os.chmod(backup, 0o600)
-    tmp = path.with_name(path.name + ".dwctl.tmp")
-    tmp.write_bytes(data)
-    os.chmod(tmp, 0o644)
-    os.replace(tmp, path)
+        info = os.lstat(path)
+        mode = stat.S_IMODE(info.st_mode) & 0o777
+        uid = info.st_uid
+        gid = info.st_gid
+
+    tmp = path.with_name(f".{path.name}.dwctl.{os.getpid()}.tmp")
+    try:
+        if tmp.exists() or _is_symlink(tmp):
+            os.unlink(tmp)
+        _write_exclusive(tmp, data, mode)
+        os.chown(tmp, uid, gid)
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            if tmp.exists() and not _is_symlink(tmp):
+                os.unlink(tmp)
+        except OSError:
+            pass
+        print("Could not save the configuration.", file=sys.stderr)
+        return 1
     print(backup.name)
     return 0
 
 
 def list_backups() -> int:
-    if not BACKUPS.exists():
+    if not BACKUPS.exists() or _is_symlink(BACKUPS):
         return 0
-    names = sorted((p.name for p in BACKUPS.glob("direwolf.conf.*")), reverse=True)
+    names = sorted(
+        (p.name for p in BACKUPS.iterdir() if BACKUP_RE.fullmatch(p.name) and not _is_symlink(p)),
+        reverse=True,
+    )
     for name in names:
         print(name)
     return 0
 
 
 def read_backup(name: str) -> int:
-    if "/" in name or not name.startswith("direwolf.conf."):
+    if not BACKUP_RE.fullmatch(name):
         print("Invalid backup name.", file=sys.stderr)
         return 2
     path = BACKUPS / name
-    if not path.is_file():
+    if _is_symlink(path) or not path.is_file():
         print("Backup not found.", file=sys.stderr)
         return 1
-    sys.stdout.write(path.read_text(encoding="utf-8", errors="replace"))
+    try:
+        data = _read_regular(path)
+    except OSError:
+        print("Could not read backup.", file=sys.stderr)
+        return 1
+    sys.stdout.buffer.write(data)
+    sys.stdout.buffer.flush()
     return 0
 
 
 def holders() -> int:
     """List processes holding sound devices or USB serial devices. Does not open them."""
     import subprocess
-    proc = subprocess.run(["lsof", "-n"], text=True, capture_output=True, check=False)
+    proc = subprocess.run(["/usr/bin/lsof", "-n"], text=True, capture_output=True, check=False)
     lines = []
     for line in proc.stdout.splitlines():
         if "/dev/snd/" in line or "/dev/ttyUSB" in line or "/dev/ttyACM" in line or "/dev/hidraw" in line:
@@ -96,9 +207,12 @@ def holders() -> int:
 
 
 def update_hash() -> int:
-    value = sys.stdin.read().strip()
-    if not value.startswith("pbkdf2_sha256$") or "\n" in value or len(value) > 300:
+    value = sys.stdin.read(400).strip()
+    if not HASH_RE.fullmatch(value):
         print("Invalid password hash.", file=sys.stderr)
+        return 2
+    if _is_symlink(ENV):
+        print("Refusing to write through a symlink.", file=sys.stderr)
         return 2
     lines = []
     found = False
@@ -111,11 +225,13 @@ def update_hash() -> int:
                 lines.append(line)
     if not found:
         lines.append("PASSWORD_HASH=" + value)
-    tmp = ENV.with_suffix(".tmp")
-    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    os.chmod(tmp, 0o600)
+    tmp = ENV.with_name(".control.env.dwctl.tmp")
+    if tmp.exists() or _is_symlink(tmp):
+        os.unlink(tmp)
+    _write_exclusive(tmp, ("\n".join(lines) + "\n").encode(), 0o600)
     os.replace(tmp, ENV)
     os.chmod(ENV, 0o600)
+    os.chown(ENV, 0, 0)
     print("updated")
     return 0
 
@@ -128,17 +244,18 @@ def main() -> int:
         print("Missing command.", file=sys.stderr)
         return 2
     cmd = sys.argv[1]
-    if cmd == "read-conf":
+    extra = sys.argv[2:]
+    if cmd == "read-conf" and not extra:
         return read_conf()
-    if cmd == "write-conf":
+    if cmd == "write-conf" and not extra:
         return write_conf()
-    if cmd == "list-backups":
+    if cmd == "list-backups" and not extra:
         return list_backups()
-    if cmd == "read-backup" and len(sys.argv) == 3:
-        return read_backup(sys.argv[2])
-    if cmd == "holders":
+    if cmd == "read-backup" and len(extra) == 1:
+        return read_backup(extra[0])
+    if cmd == "holders" and not extra:
         return holders()
-    if cmd == "update-hash":
+    if cmd == "update-hash" and not extra:
         return update_hash()
     print("Unknown command.", file=sys.stderr)
     return 2

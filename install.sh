@@ -29,6 +29,7 @@ usermod -aG systemd-journal,audio direwolfctl || true
 install -d -o root -g root -m 0755 "$APP"
 rm -rf "$APP/direwolf_control"
 cp -a "$ROOT/direwolf_control" "$APP/direwolf_control"
+find "$APP/direwolf_control" -type d -name __pycache__ -prune -exec rm -rf {} +
 chown -R root:root "$APP"
 find "$APP" -type d -exec chmod 755 {} +
 find "$APP" -type f -exec chmod 644 {} +
@@ -40,7 +41,7 @@ install -o root -g root -m 0644 "$ROOT/deploy/direwolf-control.service" /etc/sys
 
 install -d -o root -g root -m 0750 "$ETC"
 install -d -o direwolfctl -g direwolfctl -m 0750 "$STATE"
-install -d -o root -g root -m 0750 "$STATE/backups"
+install -d -o root -g root -m 0700 "$STATE/backups"
 
 if [ ! -f "$ETC/control.env" ]; then
   umask 077
