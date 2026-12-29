@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.2 - 2026-12-29
+
+- Added beginner-friendly documentation covering installation, the setup wizard, Digirig hardware, configuration, beacons, digipeaters, iGates, daily use, and troubleshooting.
+- Added documentation for security, architecture, contributing, upgrading, and uninstalling, plus a glossary.
+- Rewrote the README as an overview and quickstart with a documentation table of contents.
+- Linked in-app help to the relevant documentation pages and changed interface examples to use the placeholder N0CALL.
+- Added docstrings to Python modules and the root helper.
+- Added a script that checks documentation links and heading anchors.
+
 ## 0.1.1 - 2026-12-29
 
 - The setup wizard no longer marks setup complete unless the configuration is actually saved.
