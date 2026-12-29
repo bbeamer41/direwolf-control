@@ -95,7 +95,7 @@ def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 
 class Handler(BaseHTTPRequestHandler):
     """Handle browser and API requests for one connection."""
-    server_version = "DirewolfControl/0.4.1"
+    server_version = "DirewolfControl/0.4.2"
     sys_version = ""
     timeout = 30
 
@@ -601,8 +601,27 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": "KISS TCP is disabled in direwolf.conf (KISSPORT 0)."}, 409)
             return
         kind = str(data.get("kind", "packet"))
+        if kind == "test":
+            # Build the test frame here so its source always comes from the saved MYCALL.
+            problem = conf.transmit_call_problem(current if exists else "")
+            if problem:
+                self._json({"error": problem + " Nothing was sent."}, 409)
+                return
+            directives = conf.active_directives(current)
+            if not any(item["args"] for item in directives.get("PTT", [])):
+                self._json({"error": "No active PTT line is set in direwolf.conf, so the test frame was not sent."}, 409)
+                return
         try:
-            if kind == "message":
+            if kind == "test":
+                source = conf.active_directives(current)["MYCALL"][0]["args"][0].strip().upper()
+                dest = str(data.get("dest", "TEST")).strip().upper() or "TEST"
+                body = str(data.get("text", "")).strip() or f"TEST de {source}"
+                if len(body) > 67 or any(ord(ch) < 32 or ord(ch) > 126 for ch in body):
+                    raise ax25.PacketError("The test text must be 1 to 67 printable ASCII characters on one line.")
+                path = []
+                info = body
+                frame = ax25.ui_frame(source, dest, path, info)
+            elif kind == "message":
                 source = str(data.get("source", "")).strip()
                 dest = str(data.get("dest", "APDW18")).strip() or "APDW18"
                 path = [p.strip() for p in str(data.get("path", "WIDE1-1")).split(",") if p.strip()]
@@ -614,7 +633,8 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 source, dest, path, info = ax25.parse_tnc2(str(data.get("packet", "")))
                 frame = ax25.ui_frame(source, dest, path, info)
-            payload = ax25.kiss_wrap(frame, int(data.get("channel", 0) or 0))
+            channel = 0 if kind == "test" else int(data.get("channel", 0) or 0)
+            payload = ax25.kiss_wrap(frame, channel)
         except (ax25.PacketError, ValueError) as exc:
             self._json({"error": str(exc)}, 400)
             return

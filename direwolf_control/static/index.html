@@ -384,10 +384,14 @@
       <div class="card">
         <h3>Step 3: Station ID and short test frame</h3>
         <p id="test-tx-note" class="muted"></p>
+        <label for="test-source">From (MYCALL in direwolf.conf)</label>
+        <input id="test-source" readonly placeholder="N0CALL">
         <label for="test-to">Destination (for example TEST or your own callsign)</label>
         <input id="test-to" value="TEST" maxlength="9" spellcheck="false">
-        <label for="test-msg">Short ID / test text (max 67 characters)</label>
-        <input id="test-msg" value="Station test de N0CALL" maxlength="67">
+        <label for="test-msg">Short ID / test text (max 67 characters; leave blank for TEST de your callsign)</label>
+        <input id="test-msg" value="" placeholder="TEST de N0CALL" maxlength="67">
+        <p class="help">The test frame goes out directly on channel 0, with no digipeater path.</p>
+        <pre id="test-preview"></pre>
         <label class="mt-07"><input id="test-auth" type="checkbox" class="check-inline"> I explicitly authorize transmitting this one short test frame on the air right now.</label>
         <div class="row mt-07"><button type="button" id="test-send" disabled>Send one test frame</button></div>
         <p id="test-send-result" class="help"></p>

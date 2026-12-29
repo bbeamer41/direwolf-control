@@ -1161,31 +1161,54 @@ async function loadOnairTest() {
   $("test-preflight").innerHTML = checks.map(([name, ok, detail]) =>
     '<div class="check"><span class="dot ' + (ok ? "ok" : "bad") + '"></span><div><b>' + escapeHtml(name) + "</b><div>" + escapeHtml(detail) + "</div></div></div>"
   ).join("");
-  if (data.mycall && $("test-msg").value === "Station test de N0CALL") {
-    $("test-msg").value = "Station test de " + data.mycall;
-  }
+  $("test-source").value = data.mycall_ready ? data.mycall.toUpperCase() : "";
+  $("test-msg").placeholder = data.mycall_ready ? "TEST de " + data.mycall.toUpperCase() : "TEST de N0CALL";
+  updateOnairPreview();
   $("test-tx-note").textContent = data.ready_to_transmit
     ? "Pre-flight checks pass. Complete Steps 1 and 2 and check the authorization box below to send one short test frame."
     : "Transmit is disabled until Dire Wolf is running with an active PTT line and a real MYCALL in direwolf.conf.";
   updateOnairButton();
 }
 
+function onairTestParts() {
+  const source = onairState && onairState.mycall_ready ? onairState.mycall.toUpperCase() : "";
+  return {
+    source,
+    dest: $("test-to").value.trim().toUpperCase() || "TEST",
+    text: $("test-msg").value.trim() || ("TEST de " + source),
+  };
+}
+
+function onairPreviewText() {
+  const p = onairTestParts();
+  return p.source + ">" + p.dest + ":" + p.text;
+}
+
+function updateOnairPreview() {
+  $("test-preview").textContent = onairState && onairState.mycall_ready
+    ? onairPreviewText()
+    : "Set MYCALL in direwolf.conf to prepare a test frame.";
+}
+
+["test-to", "test-msg"].forEach((id) => $(id).addEventListener("input", updateOnairPreview));
 $("test-refresh").addEventListener("click", loadOnairTest);
 ["test-step1", "test-step2", "test-auth"].forEach((id) => $(id).addEventListener("change", updateOnairButton));
 
 $("test-send").addEventListener("click", async () => {
   if (!onairState || !onairState.ready_to_transmit) return;
-  const ok = await confirmDialog(
-    "Transmit one short test frame?",
-    "This will ask Dire Wolf to transmit one packet on the air right now. Confirm that the channel is clear and you are monitoring the radio."
-  );
-  if (!ok) return;
+  if (!$("test-step1").checked || !$("test-step2").checked || !$("test-auth").checked) return;
   const payload = {
-    kind: "message",
-    to: $("test-to").value.trim(),
+    kind: "test",
+    dest: $("test-to").value.trim().toUpperCase() || "TEST",
     text: $("test-msg").value.trim(),
+    path: "",
     authorize_transmission: true,
   };
+  const ok = await confirmDialog(
+    "Transmit one short test frame?",
+    "This will ask Dire Wolf to transmit this packet directly on the air right now, with no digipeater path: " + onairPreviewText() + ". Confirm that the channel is clear and you are monitoring the radio."
+  );
+  if (!ok) return;
   const data = await api("/api/send", { method: "POST", body: JSON.stringify(payload) });
   $("test-send-result").textContent = data.message || data.error || "";
   $("test-auth").checked = false;
