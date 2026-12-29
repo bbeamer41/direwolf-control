@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.3 - 2026-12-29
+
+- Added support for Ollama thinking models. The dashboard checks each model's capabilities and retries without the thinking option if Ollama says the model does not support it.
+- Added a **Thinking** setting to the AI helper, off by default so thinking models answer directly. When on, the chat panel shows reasoning in a separate collapsible section.
+- The on-air responder always uses thinking off. Reasoning is never included in configuration suggestions, Explain output, or on-air replies, including inline reasoning tags.
+- Shows a friendly message when a model uses its whole answer budget thinking and returns no answer.
+- The model list shows model size, quantization, and capabilities such as thinking.
+- Added a note to the AI helper guide about the accuracy of heavily compressed models.
+
 ## 0.3.2 - 2026-12-29
 
 - Removed llama.cpp support at the owner's request. The AI helper and the on-air responder use Ollama only again.

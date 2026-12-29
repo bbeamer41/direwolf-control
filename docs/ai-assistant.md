@@ -123,13 +123,30 @@ Models made only for search, such as nomic-embed-text, cannot chat. The model li
 
 If answers take too long, choose a smaller model or raise the timeout.
 
+### Quantization and accuracy
+
+The same model can come in several compressed versions, called quantizations. Stronger compression, such as IQ1_S (about 1 bit per weight), lets a very large model fit in less memory, but it can make technical answers wrong. For example, `qwen4-iq1s` gave a wrong answer about what `TXDELAY` does in direwolf.conf. Prefer a less compressed model, such as Q4 or higher, that fits in your memory. Always check technical answers against the [configuration guide](configuration.md).
+
+## Thinking models
+
+Some models, such as DeepSeek-R1 and newer Qwen and Gemma models, can **think**: they write reasoning before they write the final answer. The dashboard asks Ollama which capabilities each model has. Select **Test connection** to see each model's size, quantization, and capabilities, such as `thinking`, in the model list.
+
+The **Thinking** setting has two choices:
+
+- **Off** (default and recommended): the model answers directly. This is faster and better for short answers. Some thinking models otherwise use their entire answer limit on reasoning and return no answer.
+- **On**: the model reasons first. The chat panel shows that reasoning in a separate **Reasoning** section, which is closed until you open it. Reasoning is never included in configuration suggestions, Explain output, or messages sent over the radio.
+
+The [on-air responder](on-air-responder.md) always uses **Off**, whatever you choose here. Some models always reason and cannot turn it off; any inline reasoning is still removed from their answers. Older Ollama versions and models without thinking support keep working as before.
+
+If you see "The model used its whole answer budget thinking", turn Thinking off, choose another model, or raise the model's answer limit (`num_predict`) or context size (`num_ctx`) on the Ollama server.
+
 ## Set it up in the dashboard
 
 1. Open **AI helper**.
 2. Enter the **Ollama address**. Leave http://127.0.0.1:11434 if Ollama is on the same computer.
 3. Select **Test connection**. You should see a message such as "Connected to Ollama ... model(s) available."
 4. Choose a **Model** from the list.
-5. Optionally set a **Timeout** in seconds. The default is 120.
+5. Optionally set a **Timeout** in seconds. The default is 120. Leave **Thinking** off unless you want to see the model's reasoning.
 6. Check **Turn on the AI helper** and select **Save settings**.
 
 ### Access token
@@ -153,6 +170,7 @@ Public internet addresses are refused. See [Security](security.md#ai-helper).
 - **"not a local address"**: the address is on the public internet, which is not allowed.
 - **The model is missing**: select **Test connection** and choose a model from the list.
 - **Answers stop early**: raise the timeout or use a smaller model.
+- **Model used its whole answer budget thinking**: turn **Thinking** off, raise the model limit on the Ollama server, or choose another model.
 
 The **Health check** page also shows the AI helper status: disabled, reachable, or model missing.
 

@@ -11,6 +11,7 @@ Each milestone ships as its own GitHub release, with docs updated in the same re
 - **v0.2.1**: on-air AI responder for APRS messages (Off by default, dry-run first).
 - **v0.3.0**: BBS station foundation with LinBPQ node, BBS, and chat over Dire Wolf KISS, managed from the dashboard; first supervised receive-only run completed.
 - **v0.3.2**: AI helper cleanup; the AI helper and on-air responder use Ollama only.
+- **v0.3.3**: support for Ollama thinking models, with thinking off by default and always off for the on-air responder.
 
 ## v0.4: BBS and link tools
 

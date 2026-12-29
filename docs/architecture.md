@@ -77,7 +77,7 @@ Most routes call `system.py`, which runs commands as argument lists. No command 
 
 ## AI helper
 
-`direwolf_control/ai.py` talks to Ollama with `http.client`, pinned to an address checked by `check_url`.
+`direwolf_control/ai.py` talks to Ollama with `http.client`, pinned to an address checked by `check_url`. Before each answer it reads the model's capabilities from `/api/show`. For models with `thinking`, or when capabilities are unknown, it sends the `think` field (false by default, and always false for the on-air responder). If Ollama rejects that field with HTTP 400, the request is retried without it. Separate `message.thinking` data and inline `<think>` blocks are removed from the answer; only the dashboard chat receives them, as separate `thinking` events.
 
 | Route | Purpose |
 | --- | --- |
