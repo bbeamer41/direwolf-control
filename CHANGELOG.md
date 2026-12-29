@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.14 - 2026-12-29
+
+- Fixed the setup wizard and **Generate starter config** leaving out `ADEVICE` when no sound device was chosen. Dire Wolf then used the default sound device, which on most desktops goes through PipeWire or PulseAudio. The Dire Wolf service cannot reach that sound server, so it stopped with "Could not open audio device default for input" and showed as failed. This happened on bbeamalien. When no device is chosen, PacketBeam now uses the detected Digirig, or otherwise the first recording device that is not an HDMI output.
+- The starter configuration now explains why leaving out `ADEVICE` can stop Dire Wolf, instead of saying Dire Wolf uses the default sound card.
+- Before starting or restarting Dire Wolf, the dashboard now checks the saved configuration. It refuses with an explanation when the configuration file is missing, when there is no `ADEVICE` and the default goes through a sound server, when `ADEVICE` names a sound card that is not connected, or when a PTT serial device does not exist. The checks only list devices and never open a sound device or serial port.
+- If a PTT line uses the DTech USB serial adapter, the dashboard asks you to confirm that you chose that port on purpose before starting Dire Wolf.
+- Starting Dire Wolf no longer reports success when Dire Wolf exits a few seconds later. The dashboard waits briefly, and if Dire Wolf failed it shows the reason from the Dire Wolf log.
+- The Status page now says when Dire Wolf is in the failed state and explains the likely cause.
+- The responder's Live mode now requires an active PTT line in `direwolf.conf`, the same as dashboard sends.
+- An open dashboard tab that is signed out, for example after an upgrade restarted PacketBeam, no longer keeps asking for responder status every 10 seconds. Those requests filled the log with "401" lines.
+- Browsers asking for a site icon (`/favicon.ico`) now get an empty answer instead of "404".
+- Upgrading keeps existing settings, passwords and AI connections, and does not start or restart Dire Wolf or LinBPQ.
+
 ## 0.4.13 - 2026-12-29
 
 - Added OpenAI-compatible AI connections to the AI helper. Save as many connections as you need, using presets for OpenAI, xAI Grok and OpenRouter or a custom base URL for services such as LM Studio and vLLM.

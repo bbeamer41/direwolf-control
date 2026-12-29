@@ -225,3 +225,13 @@ Open an issue on [GitHub](https://github.com/bbeamer41/packetbeam/issues). For a
 ---
 
 [Back to README and contents](../README.md#documentation) · [Glossary](glossary.md)
+
+## Dire Wolf shows "failed" after starting
+
+**What you see:** the Status page says Dire Wolf stopped with an error, or the Start button says Dire Wolf started and then stopped.
+
+**A common cause:** `direwolf.conf` has no `ADEVICE` line, or it says `ADEVICE default`. The default sound device usually goes through the desktop sound server (PipeWire or PulseAudio). The Dire Wolf service runs as the `direwolf` system user, which cannot reach that sound server, so the Dire Wolf log says `Could not open audio device default for input` and `Host is down`.
+
+**What to do:** open the Audio page, choose the radio's sound device by name, such as `plughw:CARD=Device,DEV=0` for a Digirig, preview the change, and save it. Then start Dire Wolf again when it is safe to do so. From 0.4.14, the dashboard checks this before starting and explains it instead of letting Dire Wolf fail.
+
+Other causes are a sound card that is not connected, or a PTT serial port that does not exist. The dashboard checks both before starting and names the device in the message.

@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import ai, ax25, bbs, cloud_ai, conf, errors, responder, system
+from . import ai, ax25, bbs, cloud_ai, conf, devices, errors, responder, system
 from .auth import (DEFAULT_PASSWORD, RateLimit, Sessions, callsign_names,
                    hash_password, load_env, password_problem, verify_password, write_env)
 
@@ -127,7 +127,7 @@ def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 
 class Handler(BaseHTTPRequestHandler):
     """Handle browser and API requests for one connection."""
-    server_version = "PacketBeam/0.4.13"
+    server_version = "PacketBeam/0.4.14"
     sys_version = ""
     timeout = 30
 
@@ -296,6 +296,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/":
             self._static("index.html", "text/html; charset=utf-8")
+            return
+        if path == "/favicon.ico":
+            # Browsers ask for a site icon on every visit. PacketBeam has none, so answer with no content instead of an error.
+            self.send_response(204)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
             return
         if path.startswith("/static/"):
             name = path[len("/static/"):]
@@ -580,10 +586,29 @@ class Handler(BaseHTTPRequestHandler):
         if not state["installed"]:
             self._json({"error": "Dire Wolf is not installed on this machine, so the dashboard cannot control it. Install it with: sudo apt install direwolf"}, 409)
             return
+        if action in {"start", "restart"}:
+            problem = start_problem()
+            if problem:
+                verb = "started" if action == "start" else "restarted"
+                self._json({"error": f"Dire Wolf was not {verb}. " + problem}, 409)
+                return
+            warning = serial_warning()
+            if warning and data.get("confirm_serial") is not True:
+                self._json({"error": warning, "needs_serial_confirm": True}, 409)
+                return
         ok, message = system.service_action(action)
+        if ok and action in {"start", "restart"}:
+            failure = wait_for_start_failure()
+            if failure:
+                ok, message = False, failure
         payload = status_payload()
         payload["ok"] = ok
-        payload["message"] = message if ok else friendly_service_error(message)
+        if ok:
+            payload["message"] = {"start": "Dire Wolf started.", "restart": "Dire Wolf restarted.", "stop": "Dire Wolf stopped."}[action]
+        elif "then stopped with an error" in message:
+            payload["message"] = message
+        else:
+            payload["message"] = friendly_service_error(message)
         self._json(payload, 200 if ok else 500)
 
     def _proposed_content(self, data: dict, current: str) -> tuple[str | None, str | None]:
@@ -700,6 +725,11 @@ class Handler(BaseHTTPRequestHandler):
         starter = not exists
         if starter:
             # No file yet: build a complete starter configuration instead of a few loose lines.
+            if not replacements.get("ADEVICE"):
+                # The wizard sent no sound device, for example because Next was pressed before the list loaded.
+                audio = suggested_audio()
+                if audio:
+                    replacements["ADEVICE"] = ["ADEVICE " + audio]
             base, problem = starter_from_lines(replacements)
             if problem:
                 self._json({"error": problem}, 400)
@@ -737,8 +767,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             values[key] = value.strip()
         if not values["audio"]:
-            digirig = system.detect_digirig(system.alsa_devices(), system.usb_devices(), system.serial_candidates())
-            values["audio"] = digirig.get("suggested_adevice") or ""
+            values["audio"] = suggested_audio()
         problem = starter_problem(values["mycall"], values["modem"])
         if problem:
             self._json({"error": problem}, 400)
@@ -1555,7 +1584,14 @@ def get_responder():
             )
             def station_problem() -> str:
                 exists, text, err = system.read_conf()
-                return conf.transmit_call_problem(text if exists and not err else "")
+                saved = text if exists and not err else ""
+                problem = conf.transmit_call_problem(saved)
+                if problem:
+                    return problem
+                if not devices.has_active_ptt(saved):
+                    return ("No active PTT line is set in direwolf.conf, so the responder cannot transmit. "
+                            "Add a PTT line for your radio interface on the Configuration page and save it.")
+                return ""
             _responder.station_problem = station_problem
             if not os.environ.get("PACKETBEAM_NO_WORKER"):
                 _responder.start()
@@ -1833,6 +1869,72 @@ def choose_free_http_port(station: dict, data: dict, source: str) -> str:
     return "Port 8080 is already used by another program on this machine, and no free nearby web port was found."
 
 
+
+def suggested_audio() -> str:
+    """Pick a sound device for a starter configuration: the Digirig if present, otherwise the first capture device that is not HDMI."""
+    audio = system.alsa_devices()
+    digirig = system.detect_digirig(audio, system.usb_devices(), system.serial_candidates())
+    if digirig.get("suggested_adevice"):
+        return digirig["suggested_adevice"]
+    for dev in audio.get("capture", []) or []:
+        label = f"{dev.get('device_name', '')} {dev.get('card_name', '')}".lower()
+        if "hdmi" in label:
+            continue
+        return dev["alsa_by_id"]
+    return ""
+
+
+def start_problem() -> str:
+    """Explain why Dire Wolf would fail to start with the saved configuration, or return an empty string.
+
+    Only lists devices and reads file information. Nothing is opened.
+    """
+    exists, text, err = system.read_conf()
+    if err:
+        return ""
+    if not exists:
+        return (f"{conf_path()} does not exist, so Dire Wolf has no configuration to read. "
+                "Create it with the setup wizard or Generate starter config on the Configuration page, then save it.")
+    problem = devices.audio_problem(text, system.alsa_devices())
+    if problem:
+        return problem
+    return devices.ptt_problem(text)
+
+
+def serial_warning() -> str:
+    """Warn when the saved PTT line uses the DTech serial adapter, unless confirmed."""
+    exists, text, err = system.read_conf()
+    if err or not exists:
+        return ""
+    return devices.ptt_serial_warning(text)
+
+
+def wait_for_start_failure(seconds: float = 6.0) -> str:
+    """After a start or restart, wait briefly and explain it if Dire Wolf exited.
+
+    systemctl reports success as soon as Dire Wolf is launched, even if it exits a few seconds later.
+    """
+    deadline = time.monotonic() + seconds
+    while True:
+        state = system.unit_state()
+        if state.get("active_state") == "failed":
+            lines = [line for line in recent_log_lines(60) if "direwolf[" in line]
+            reason = ""
+            for line in reversed(lines):
+                msg = line.split("]: ", 1)[-1].strip()
+                if any(word in msg.lower() for word in ("could not", "error", "pointless", "cannot", "failed", "busy")):
+                    reason = msg
+                    break
+            detail = f" Dire Wolf said: {reason}." if reason else ""
+            hint = ""
+            if "audio device" in reason.lower():
+                hint = " Check the sound device (ADEVICE) on the Audio page."
+            return ("Dire Wolf started and then stopped with an error, so it is not running." + detail + hint +
+                    " See the Logs page or run: journalctl -u direwolf")
+        if time.monotonic() >= deadline:
+            return ""
+        time.sleep(0.5)
+
 def status_payload() -> dict:
     """Collect service and configuration status for the Status page."""
     state = system.unit_state()
@@ -1842,6 +1944,13 @@ def status_payload() -> dict:
     state["conf_error"] = err
     if not state["installed"]:
         state["summary"] = "Dire Wolf isn't installed on this machine."
+    elif state.get("active_state") == "failed":
+        state["summary"] = "Dire Wolf is installed but stopped with an error (failed)."
+        problem = start_problem()
+        if problem:
+            state["summary"] += " " + problem
+        else:
+            state["summary"] += " See the Logs page or run: journalctl -u direwolf"
     elif not state["running"]:
         state["summary"] = "Dire Wolf is installed but not running."
     else:

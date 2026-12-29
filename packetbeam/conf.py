@@ -354,8 +354,11 @@ def starter_config(mycall: str = "", modem: str = "1200", audio: str = "", ptt: 
         lines.append("# Sound device used for receiving and transmitting.")
         lines.append("ADEVICE " + audio.strip())
     else:
-        lines.append("# No sound device was chosen. Dire Wolf uses the default sound card.")
-        lines.append("# Set ADEVICE to the radio interface, for example a Digirig.")
+        lines.append("# No sound device was chosen, so Dire Wolf would use the default sound device.")
+        lines.append("# On most desktops the default goes through PipeWire or PulseAudio, which the")
+        lines.append("# Dire Wolf service cannot use, and Dire Wolf stops with an error.")
+        lines.append("# Choose the radio interface on the Audio page, for example:")
+        lines.append("# ADEVICE plughw:CARD=Device,DEV=0")
     lines += [
         "ACHANNELS 1",
         "CHANNEL 0",

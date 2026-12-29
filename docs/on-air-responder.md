@@ -21,6 +21,8 @@ If the model fails, times out, or writes something the content check rejects, th
 
 ## Modes
 
+Live mode also cannot be enabled when `direwolf.conf` has no active `PTT` line, because Dire Wolf could not key the radio. Add the PTT line for your radio interface on the Configuration page first.
+
 Live mode cannot be enabled when `MYCALL` is missing, empty, or the placeholder `N0CALL`, or when the responder's own callsign is a placeholder. The responder checks again immediately before each transmission. Dry-run still works with a placeholder callsign.
 
 | Mode | Listens | Asks the model | Transmits |

@@ -101,6 +101,15 @@ function showLogin() {
   $("login").classList.remove("hidden");
   $("app").classList.add("hidden");
   if (state.events) { state.events.close(); state.events = null; }
+  // Stop background polling while signed out, so an open tab does not keep asking for data it cannot have.
+  clearInterval(respState.timer);
+  respState.timer = null;
+  clearInterval(respState.liveTimer);
+  respState.liveTimer = null;
+}
+function startLiveTimer() {
+  clearInterval(respState.liveTimer);
+  respState.liveTimer = setInterval(refreshLiveBar, 10000);
 }
 function showApp() {
   $("login").classList.add("hidden");
@@ -145,6 +154,7 @@ async function boot() {
   const help = await api("/api/help");
   state.help = help.help || {};
   await refreshAiFlag();
+  startLiveTimer();
   await refreshLiveBar();
   await refreshStatus();
   if (!session.setup_complete) openWizard();
@@ -477,6 +487,7 @@ $("login-form").addEventListener("submit", async (event) => {
   const help = await api("/api/help");
   state.help = help.help || {};
   await refreshAiFlag();
+  startLiveTimer();
   await refreshLiveBar();
   await refreshStatus();
   if (!data.setup_complete) openWizard();
@@ -502,7 +513,12 @@ document.querySelectorAll("[data-action]").forEach((btn) => {
       "This can key the radio. Starting or restarting Dire Wolf may transmit if a beacon, digipeater, or iGate transmit setting is enabled. Continue only if you intend that."
     );
     if (!ok) return;
-    const data = await api("/api/service", { method: "POST", body: JSON.stringify({ action, confirm: true }) });
+    let data = await api("/api/service", { method: "POST", body: JSON.stringify({ action, confirm: true }) });
+    if (data.needs_serial_confirm) {
+      const sure = await confirmDialog("Use the DTech serial adapter for PTT?", data.error);
+      if (!sure) { banner("Dire Wolf was not " + (action === "start" ? "started" : "restarted") + ".", ""); return; }
+      data = await api("/api/service", { method: "POST", body: JSON.stringify({ action, confirm: true, confirm_serial: true }) });
+    }
     banner(data.message || data.error || "", data.ok ? "ok" : "bad");
     refreshStatus();
   });

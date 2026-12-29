@@ -137,3 +137,7 @@ sudo apt install direwolf
 ```
 
 PacketBeam does not start Dire Wolf automatically. You can still finish the wizard and save a configuration before installing Dire Wolf.
+
+## Sound device in the starter configuration
+
+If the wizard or **Generate starter config** has no sound device to use, PacketBeam picks the detected Digirig, or otherwise the first sound device that can record and is not an HDMI output. This avoids leaving out `ADEVICE`, which would make Dire Wolf use the default sound device. On most desktops that default goes through PipeWire or PulseAudio, which the Dire Wolf service cannot use. Review the chosen device on the Audio page before starting Dire Wolf.
