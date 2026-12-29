@@ -433,7 +433,8 @@ class Responder:
         message, reason = classify(frame, responder_call, own, settings)
         if message is None:
             if reason and (simulated or reason.startswith("Arrived")):
-                return self._record(frame.get("source", ""), frame.get("info", "")[:120], "", "skipped", reason, simulated)
+                skipped_text = (ax25.parse_aprs_message(frame.get("info", "")) or {}).get("text") or frame.get("info", "")[:120]
+                return self._record(frame.get("source", ""), skipped_text, "", "skipped", reason, simulated)
             return None
         source, text = message["source"], message["text"]
         now = time.monotonic()
