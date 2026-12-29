@@ -93,7 +93,7 @@ def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 
 class Handler(BaseHTTPRequestHandler):
     """Handle browser and API requests for one connection."""
-    server_version = "DirewolfControl/0.3.2"
+    server_version = "DirewolfControl/0.3.3"
     sys_version = ""
     timeout = 30
 
@@ -708,7 +708,7 @@ class Handler(BaseHTTPRequestHandler):
             token = ""
         else:
             token = ai.load_token(STATE_DIR)
-        result = ai.probe(url, token)
+        result = ai.probe(url, token, details=True)
         model = data.get("model") if isinstance(data.get("model"), str) else ai.load_settings(STATE_DIR)["model"]
         if result.get("ok") and model and model not in {m["name"] for m in result["models"]}:
             result["model_missing"] = True
@@ -740,11 +740,13 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": "The AI helper is already answering. Wait for it to finish."}, 429)
             return
         try:
-            self._ai_stream(target, settings, messages, suggest)
+            show_thinking = not suggest and str(data.get("kind", "chat")) == "chat"
+            self._ai_stream(target, settings, messages, suggest, show_thinking=show_thinking)
         finally:
             ai_slots.release()
 
-    def _ai_stream(self, target: dict, settings: dict, messages: list[dict], suggest: bool) -> None:
+    def _ai_stream(self, target: dict, settings: dict, messages: list[dict], suggest: bool,
+                   show_thinking: bool = False) -> None:
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store")
@@ -759,7 +761,14 @@ class Handler(BaseHTTPRequestHandler):
         answer = []
         try:
             event("start", {"model": settings["model"]})
-            for piece in ai.chat_stream(target, settings["model"], messages, ai.load_token(STATE_DIR), float(settings["timeout"])):
+            think = settings.get("thinking") is True
+
+            def reasoning(piece: str) -> None:
+                event("thinking", {"text": piece})
+
+            for piece in ai.chat_stream(target, settings["model"], messages, ai.load_token(STATE_DIR),
+                                        float(settings["timeout"]), think=think,
+                                        on_thinking=reasoning if think and show_thinking else None):
                 answer.append(piece)
                 event("token", {"text": piece})
             done: dict = {"ok": True}

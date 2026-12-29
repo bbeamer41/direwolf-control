@@ -154,6 +154,12 @@
         <p id="ai-test-result" class="help"></p>
         <label for="ai-model">Model</label>
         <select id="ai-model"><option value="">Test the connection to list models</option></select>
+        <label for="ai-thinking">Thinking</label>
+        <select id="ai-thinking">
+          <option value="off">Off (faster, recommended)</option>
+          <option value="on">On (show the model's reasoning)</option>
+        </select>
+        <p class="help">Some models can reason before answering. Off gives faster answers. On can help with harder questions but takes longer, and the chat shows the reasoning in a separate section. The on-air responder always uses Thinking Off. Models that do not support thinking ignore this setting.</p>
         <label for="ai-timeout">Timeout in seconds (optional)</label>
         <input id="ai-timeout" type="number" min="5" max="600" placeholder="120">
         <label for="ai-token">Access token (optional)</label>

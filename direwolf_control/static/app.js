@@ -500,7 +500,7 @@ function aiMessage(container, who, text, kind) {
   return body;
 }
 
-async function aiStream(path, body, onToken, onDone) {
+async function aiStream(path, body, onToken, onDone, onThinking) {
   if (aiState.controller) aiState.controller.abort();
   const controller = new AbortController();
   aiState.controller = controller;
@@ -539,6 +539,7 @@ async function aiStream(path, body, onToken, onDone) {
     let payload = {};
     try { payload = JSON.parse(data); } catch { return; }
     if (name === "token") onToken(payload.text || "");
+    if (name === "thinking" && onThinking) onThinking(payload.text || "");
     if (name === "done") { finished = true; onDone(payload); }
     if (name === "error") { finished = true; onDone({ error: payload.error || "The AI helper stopped." }); }
   };
@@ -574,7 +575,18 @@ function fillModels(models, selected) {
     const option = document.createElement("option");
     option.value = name;
     const info = (models || []).find((m) => m.name === name);
-    option.textContent = info && info.parameter_size ? name + " (" + info.parameter_size + ")" : name;
+    const details = [];
+    if (info) {
+      if (info.parameter_size) details.push(info.parameter_size);
+      if (info.quantization) details.push(info.quantization);
+      if (typeof info.size === "number" && info.size > 0) details.push((info.size / 1e9).toFixed(1) + " GB");
+      if (Array.isArray(info.capabilities)) {
+        ["thinking", "vision", "tools"].forEach((cap) => { if (info.capabilities.includes(cap)) details.push(cap); });
+      } else if (info.thinking) {
+        details.push("thinking");
+      }
+    }
+    option.textContent = details.length ? name + " (" + details.join(", ") + ")" : name;
     select.appendChild(option);
   });
   select.value = selected || "";
@@ -594,6 +606,7 @@ async function loadAi() {
   $("ai-enabled").checked = !!data.enabled;
   $("ai-url").value = data.url || data.default_url || "";
   $("ai-timeout").value = data.timeout || "";
+  $("ai-thinking").value = data.thinking === true ? "on" : "off";
   $("ai-token").value = "";
   $("ai-clear-token").checked = false;
   $("ai-token-state").textContent = data.token_set ? "A token is saved. Leave this blank to keep it." : "No token is saved. Most home setups do not need one.";
@@ -612,6 +625,7 @@ function aiSettingsBody() {
     enabled: $("ai-enabled").checked,
     url: $("ai-url").value.trim(),
     model: $("ai-model").value,
+    thinking: $("ai-thinking").value === "on",
     clear_token: $("ai-clear-token").checked,
   };
   if ($("ai-timeout").value) body.timeout = $("ai-timeout").value;
@@ -647,6 +661,22 @@ $("ai-ask").addEventListener("click", async () => {
   aiMessage(chat, "You", question, "user");
   const answer = aiMessage(chat, "AI helper", "", "");
   let text = "";
+  let reasoning = null;
+  const addReasoning = (piece) => {
+    if (!reasoning) {
+      const details = document.createElement("details");
+      details.className = "ai-reasoning";
+      const summary = document.createElement("summary");
+      summary.textContent = "Reasoning";
+      reasoning = document.createElement("div");
+      reasoning.className = "ai-reasoning-text";
+      details.appendChild(summary);
+      details.appendChild(reasoning);
+      answer.parentElement.insertBefore(details, answer);
+    }
+    reasoning.textContent += piece;
+    chat.scrollTop = chat.scrollHeight;
+  };
   $("ai-ask").disabled = true;
   await aiStream("/api/ai/chat", { kind: "chat", message: question, history: aiState.history.slice(-8) }, (piece) => {
     text += piece;
@@ -656,7 +686,7 @@ $("ai-ask").addEventListener("click", async () => {
     if (done.error) { answer.textContent = done.error; answer.parentElement.classList.add("error"); return; }
     if (done.stopped && !text) answer.textContent = "Stopped.";
     aiState.history.push({ role: "user", content: question }, { role: "assistant", content: text });
-  });
+  }, addReasoning);
   $("ai-ask").disabled = false;
 });
 

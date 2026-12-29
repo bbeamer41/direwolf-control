@@ -43,7 +43,9 @@ ALLOWED_NETS = [
     ipaddress.ip_network("100.64.0.0/10"),
 ]
 
-DEFAULTS = {"enabled": False, "url": DEFAULT_URL, "model": "", "timeout": DEFAULT_TIMEOUT}
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+DEFAULTS = {"enabled": False, "url": DEFAULT_URL, "model": "", "timeout": DEFAULT_TIMEOUT, "thinking": False}
 
 
 class AIError(Exception):
@@ -173,6 +175,21 @@ def _open(target: dict, method: str, api_path: str, body: dict | None, token: st
     if resp.status == 404:
         conn.close()
         raise AIError("That address answered, but it does not look like Ollama. Check the port and any path prefix.")
+    if resp.status == 400 and api_path == "/api/chat" and isinstance(body, dict) and "think" in body:
+        try:
+            raw = resp.read(65536)
+        except OSError:
+            raw = b""
+        finally:
+            conn.close()
+        try:
+            error = json.loads(raw.decode("utf-8", "replace"))
+            message = str(error.get("error", "")) if isinstance(error, dict) else ""
+        except ValueError:
+            message = raw.decode("utf-8", "replace")
+        if _unsupported_thinking(message):
+            raise _ThinkRejected("Ollama returned an error (HTTP 400).")
+        raise AIError("Ollama returned an error (HTTP 400).")
     if resp.status >= 400:
         conn.close()
         raise AIError(f"Ollama returned an error (HTTP {resp.status}).")
@@ -217,15 +234,19 @@ def list_models(tags: dict) -> list[dict]:
         family = str(details.get("family") or "")
         if "embed" in name.lower() or "bert" in family.lower():
             continue
+        caps = _capabilities(item)
         models.append({
             "name": name,
-            "size": item.get("size") if isinstance(item.get("size"), int) else None,
-            "parameter_size": str(details.get("parameter_size") or ""),
+            "size": item.get("size") if isinstance(item.get("size"), int) and not isinstance(item.get("size"), bool) else None,
+            "parameter_size": str(details.get("parameter_size") or "")[:30],
+            "quantization": str(details.get("quantization_level") or "")[:30],
+            "capabilities": caps,
+            "thinking": ("thinking" in caps) if caps is not None else None,
         })
     return models
 
 
-def probe(url: str, token: str = "", timeout: float = 8) -> dict:
+def probe(url: str, token: str = "", timeout: float = 8, details: bool = False) -> dict:
     """Check an Ollama server. Never raises for connection problems; reports them."""
     try:
         target = check_url(url)
@@ -238,6 +259,8 @@ def probe(url: str, token: str = "", timeout: float = 8) -> dict:
     except AIError as exc:
         return {"ok": False, "reachable": False, "message": exc.message}
     models = list_models(tags)
+    if details:
+        add_model_capabilities(models, target, token)
     ver = str(version.get("version") or "unknown")[:40]
     if not models:
         return {"ok": False, "reachable": True, "version": ver, "models": [],
@@ -246,22 +269,189 @@ def probe(url: str, token: str = "", timeout: float = 8) -> dict:
             "message": f"Connected to Ollama {ver}. {len(models)} model(s) available."}
 
 
-def chat_stream(target: dict, model: str, messages: list[dict], token: str, timeout: float):
-    """Yield text pieces from a streaming Ollama /api/chat request.
+EMPTY_THINKING_MESSAGE = ("The model used its whole answer budget thinking and did not write an answer. "
+                          "Turn Thinking off or raise the limit.")
 
+
+class _ThinkRejected(AIError):
+    """Ollama refused the think field because the model or server does not support it."""
+
+
+def _unsupported_thinking(message: str) -> bool:
+    text = message.lower()
+    return "think" in text and any(word in text for word in ("does not support", "not support", "unsupported", "unknown", "invalid"))
+
+
+def model_info(target: dict, model: str, token: str = "", timeout: float = 5) -> dict:
+    """Read model details from Ollama /api/show. Returns an empty dict on older servers or errors."""
+    if not isinstance(model, str) or not MODEL_RE.match(model):
+        return {}
+    try:
+        conn, resp = _open(target, "POST", "/api/show", {"model": model}, token, max(0.5, timeout))
+        try:
+            raw = _read_limited(resp, MAX_JSON_BYTES)
+        finally:
+            conn.close()
+        data = json.loads(raw.decode("utf-8"))
+    except (AIError, OSError, ValueError, http.client.HTTPException):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _capabilities(info: dict):
+    caps = info.get("capabilities")
+    if not isinstance(caps, list):
+        return None
+    return [str(c)[:30] for c in caps if isinstance(c, str)][:20]
+
+
+def add_model_capabilities(models: list[dict], target: dict, token: str = "", budget: float = 6) -> None:
+    """Fill in missing model capabilities for the model picker, within a small time budget."""
+    deadline = time.monotonic() + budget
+    for model in models[:20]:
+        if model.get("capabilities") is not None:
+            continue
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        info = model_info(target, model["name"], token, min(2.0, remaining))
+        if not info:
+            # An older server without /api/show would fail for every model.
+            break
+        caps = _capabilities(info)
+        model["capabilities"] = caps
+        model["thinking"] = ("thinking" in caps) if caps is not None else None
+
+
+class ThinkFilter:
+    """Separate inline <think>...</think> blocks from streamed content, even across chunks."""
+
+    OPEN = "<think>"
+    CLOSE = "</think>"
+
+    def __init__(self):
+        self.buffer = ""
+        self.inside = False
+        self.seen = False
+        self.trim_after = False
+
+    @staticmethod
+    def _lower(text: str) -> str:
+        # ASCII-only lowercasing keeps every character position unchanged.
+        return text.translate(_ASCII_LOWER)
+
+    def feed(self, text: str = "", final: bool = False) -> list[tuple[str, str]]:
+        self.buffer += text
+        out: list[tuple[str, str]] = []
+
+        def emit(kind: str, value: str) -> None:
+            if not value:
+                return
+            if kind == "content" and self.trim_after:
+                value = value.lstrip()
+                if not value:
+                    return
+                self.trim_after = False
+            out.append((kind, value))
+
+        while self.buffer:
+            low = self._lower(self.buffer)
+            tag = self.CLOSE if self.inside else self.OPEN
+            index = low.find(tag)
+            if not self.inside:
+                # Some models omit the opening tag. Drop a stray closing tag.
+                stray = low.find(self.CLOSE)
+                if stray >= 0 and (index < 0 or stray < index):
+                    emit("content", self.buffer[:stray])
+                    self.buffer = self.buffer[stray + len(self.CLOSE):]
+                    continue
+            if index >= 0:
+                emit("thinking" if self.inside else "content", self.buffer[:index])
+                self.buffer = self.buffer[index + len(tag):]
+                self.inside = not self.inside
+                self.seen = True
+                if not self.inside:
+                    self.trim_after = True
+                continue
+            if final:
+                # An unfinished thinking block is still thinking; never show it as the answer.
+                emit("thinking" if self.inside else "content", self.buffer)
+                self.buffer = ""
+                break
+            tags = (self.CLOSE,) if self.inside else (self.OPEN, self.CLOSE)
+            keep = 0
+            for candidate in tags:
+                for size in range(1, min(len(candidate), len(low) + 1)):
+                    if low.endswith(candidate[:size]):
+                        keep = max(keep, size)
+            emit("thinking" if self.inside else "content", self.buffer[:len(self.buffer) - keep])
+            self.buffer = self.buffer[len(self.buffer) - keep:]
+            break
+        return out
+
+
+def strip_thinking(text: str) -> str:
+    """Remove inline thinking from a complete answer. Orphan closing tags discard what came before them."""
+    text = text or ""
+    if not re.search(r"<think>", text, re.I) and re.search(r"</think>", text, re.I):
+        text = re.split(r"</think>", text, flags=re.I)[-1]
+    f = ThinkFilter()
+    parts = f.feed(text) + f.feed(final=True)
+    return "".join(value for kind, value in parts if kind == "content")
+
+
+def chat_stream(target: dict, model: str, messages: list[dict], token: str, timeout: float,
+                think: bool = False, on_thinking=None, require_no_thinking: bool = False):
+    """Yield answer text from a streaming Ollama /api/chat request.
+
+    Thinking is sent only to on_thinking, when given, and is otherwise discarded.
     The overall time limit covers the whole answer, not just the connection.
     """
-    body = {"model": model, "messages": messages, "stream": True, "options": {"temperature": 0.3}}
     deadline = time.monotonic() + timeout
+    caps = _capabilities(model_info(target, model, token, min(5.0, max(0.5, timeout))))
+    body = {"model": model, "messages": messages, "stream": True, "options": {"temperature": 0.3}}
+    if require_no_thinking:
+        body["think"] = False
+    elif caps is None or "thinking" in caps:
+        body["think"] = bool(think)
+
+    def remaining_time() -> float:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise AIError("The AI answer took too long and was stopped. Try a smaller model or a longer timeout.")
+        return remaining
+
     # Wait up to the configured timeout for the first response. A cold model can take
     # longer than 30 seconds to load and read the station context.
-    conn, resp = _open(target, "POST", "/api/chat", body, token, timeout)
+    try:
+        conn, resp = _open(target, "POST", "/api/chat", body, token, remaining_time())
+    except _ThinkRejected:
+        body.pop("think", None)
+        conn, resp = _open(target, "POST", "/api/chat", body, token, remaining_time())
+
     total = 0
+    parser = ThinkFilter()
+    saw_thinking = False
+    saw_answer = False
+
+    def route(parts):
+        nonlocal saw_thinking, saw_answer
+        out = []
+        for kind, value in parts:
+            if kind == "thinking":
+                if value.strip():
+                    saw_thinking = True
+                if on_thinking is not None:
+                    on_thinking(value)
+            else:
+                if value.strip():
+                    saw_answer = True
+                out.append(value)
+        return out
+
     try:
         while True:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise AIError("The AI answer took too long and was stopped. Try a smaller model or a longer timeout.")
+            remaining = remaining_time()
             if conn.sock is not None:
                 conn.sock.settimeout(remaining)
             try:
@@ -287,10 +477,21 @@ def chat_stream(target: dict, model: str, messages: list[dict], token: str, time
                     raise AIError("The selected model is not installed on the Ollama server. Choose another model in AI helper settings.")
                 raise AIError("Ollama reported an error: " + message)
             message = item.get("message")
-            if isinstance(message, dict) and isinstance(message.get("content"), str) and message["content"]:
-                yield message["content"]
+            if isinstance(message, dict):
+                thinking = message.get("thinking")
+                if isinstance(thinking, str) and thinking:
+                    if thinking.strip():
+                        saw_thinking = True
+                    if on_thinking is not None:
+                        on_thinking(thinking)
+                content = message.get("content")
+                if isinstance(content, str) and content:
+                    yield from route(parser.feed(content))
             if item.get("done"):
                 break
+        yield from route(parser.feed(final=True))
+        if saw_thinking and not saw_answer:
+            raise AIError(EMPTY_THINKING_MESSAGE)
     finally:
         conn.close()
 
@@ -339,6 +540,8 @@ def load_settings(state_dir: Path) -> dict:
             values["model"] = data["model"]
         if isinstance(data.get("timeout"), int) and not isinstance(data.get("timeout"), bool):
             values["timeout"] = data["timeout"]
+        if isinstance(data.get("thinking"), bool):
+            values["thinking"] = data["thinking"]
     return values
 
 
@@ -367,6 +570,10 @@ def validate_settings(data: dict, current: dict) -> dict:
         if not MIN_TIMEOUT <= timeout <= MAX_TIMEOUT:
             raise AIError(f"The timeout must be between {MIN_TIMEOUT} and {MAX_TIMEOUT} seconds.", 400)
         values["timeout"] = timeout
+    if "thinking" in data:
+        if not isinstance(data["thinking"], bool):
+            raise AIError("The Thinking setting must be true or false.", 400)
+        values["thinking"] = data["thinking"]
     if values["enabled"] and not values["model"]:
         raise AIError("Choose a model before turning the AI helper on.", 400)
     return values
@@ -388,6 +595,7 @@ def save_settings(state_dir: Path, values: dict) -> None:
     with _lock:
         Path(state_dir).mkdir(parents=True, exist_ok=True)
         clean = {key: values[key] for key in ("enabled", "url", "model", "timeout")}
+        clean["thinking"] = values.get("thinking") is True
         _write_private(settings_path(state_dir), (json.dumps(clean, indent=2) + "\n").encode("utf-8"))
 
 
@@ -548,6 +756,7 @@ def parse_suggestion(answer: str, known: set[str]) -> dict[str, list[str]]:
     optional leading #, is a known directive. Returns a mapping of directive to
     proposed lines, suitable for conf.replace_directives.
     """
+    answer = strip_thinking(answer)
     fenced: list[str] = []
     inside = False
     saw_fence = False

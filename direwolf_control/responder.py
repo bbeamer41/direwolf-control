@@ -241,7 +241,7 @@ def classify(frame: dict, responder_call: str, own_calls: set[str], settings: di
 
 def sanitize_reply(text: str) -> str:
     """Make a model reply safe to send as an APRS message of at most 67 characters."""
-    text = (text or "").replace("\r", " ").replace("\n", " ")
+    text = ai.strip_thinking(text or "").replace("\r", " ").replace("\n", " ")
     text = "".join(ch for ch in text if 32 <= ord(ch) <= 126)
     text = text.translate({ord("{"): None, ord("|"): None, ord("~"): None})
     text = re.sub(r"\s+", " ", text).strip()
@@ -294,8 +294,10 @@ def ask_model(state_dir: Path, messages: list[dict], timeout: float = 60) -> str
     if not settings.get("model"):
         raise ai.AIError("No AI model is selected. Choose one on the AI helper page.")
     target = ai.check_url(settings["url"])
-    parts = list(ai.chat_stream(target, settings["model"], messages, ai.load_token(state_dir), timeout))
-    return "".join(parts)
+    # The on-air responder always asks for a direct answer, whatever the dashboard Thinking setting is.
+    parts = list(ai.chat_stream(target, settings["model"], messages, ai.load_token(state_dir), timeout,
+                                think=False, require_no_thinking=True))
+    return ai.strip_thinking("".join(parts))
 
 
 # ------------------------------------------------------------------ responder

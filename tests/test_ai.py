@@ -325,7 +325,7 @@ class AiHttpTests(unittest.TestCase):
         self.assertGreaterEqual(body.count(b"event: token"), 3)
         self.assertIn(b"event: done", body)
         self.assertIn(b"MYCALL N0CALL-10", body)
-        posted = [r for r in MockOllama.requests if r[0] == "POST"]
+        posted = [r for r in MockOllama.requests if r[0] == "POST" and r[1] == "/api/chat"]
         self.assertEqual(len(posted), 1)
         sent = json.dumps(posted[0][3])
         self.assertNotIn(SECRET, sent)
@@ -419,7 +419,7 @@ class MigrationTests(unittest.TestCase):
                     "llamacpp": {"url": "http://10.0.0.9:8081", "model": "/models/other.gguf"},
                 },
             }))
-            expected = {"enabled": True, "url": "http://10.0.0.5:11434", "model": "tiny-test:latest", "timeout": 90}
+            expected = {"enabled": True, "url": "http://10.0.0.5:11434", "model": "tiny-test:latest", "timeout": 90, "thinking": False}
             self.assertEqual(ai.load_settings(state), expected)
             ai.remove_obsolete_secrets(state)
             self.assertEqual(json.loads((state / "ai.json").read_text()), expected)
@@ -436,7 +436,7 @@ class MigrationTests(unittest.TestCase):
                 "model": "/models/other.gguf", "timeout": 60,
             }))
             settings = ai.load_settings(state)
-            self.assertEqual(settings, {"enabled": False, "url": ai.DEFAULT_URL, "model": "", "timeout": 60})
+            self.assertEqual(settings, {"enabled": False, "url": ai.DEFAULT_URL, "model": "", "timeout": 60, "thinking": False})
             with self.assertRaises(ai.AIError):
                 ai.validate_settings({"backend": "llamacpp"}, settings)
 
@@ -453,7 +453,7 @@ class MigrationTests(unittest.TestCase):
             ai.remove_obsolete_secrets(state)
             self.assertFalse((state / "ai-llamacpp-key").is_symlink())
             self.assertEqual(ai.load_token(state), "example-ollama-token")
-            self.assertEqual(json.loads((state / "ai.json").read_text()), original)
+            self.assertEqual(json.loads((state / "ai.json").read_text()), dict(original, thinking=False))
 
     def test_new_install_cleanup_does_nothing(self):
         with tempfile.TemporaryDirectory() as tmp:

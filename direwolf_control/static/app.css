@@ -97,3 +97,7 @@ input.check-inline { width: auto; }
 td.result-sent { color: var(--bad); }
 td.result-dry-run { color: var(--accent); }
 td.result-skipped { color: var(--muted); }
+
+.ai-reasoning { display: block; margin: 0.3rem 0 0.5rem; }
+.ai-reasoning summary { cursor: pointer; opacity: 0.8; }
+.ai-reasoning-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16rem; overflow-y: auto; opacity: 0.8; font-size: 0.9em; }
