@@ -1806,7 +1806,7 @@ async function loadBbsStatus() {
   const items = [
     ["LinBPQ", bpq.running ? "Running" : (bpq.active_state || "stopped")],
     ["Node", (parsed.nodecall || "—") + (parsed.nodealias ? " (" + parsed.nodealias + ")" : "")],
-    ["KISS link", kiss.tcp_established ? ("Connected (" + (kiss.bpq_target || ("port " + kiss.direwolf_port)) + ")") : (kiss.ports_match ? "Configured, not connected" : "Ports do not match")],
+    ["KISS link", kiss.transport === "serial" ? ("Serial KISS (" + (kiss.serial_device || "?") + (kiss.serial_baud ? " @ " + kiss.serial_baud : "") + ")") : (kiss.tcp_established ? ("Connected (" + (kiss.bpq_target || ("port " + kiss.direwolf_port)) + ")") : (kiss.ports_match ? "Configured, not connected" : "Ports do not match"))],
     ["BBS messages", String(data.mail_count || 0) + (data.dirmes_present ? "" : " (no DIRMES.SYS yet)")],
     ["AXIP links", parsed.axip_present ? (String((parsed.axip_maps || []).length) + " MAP link(s)") : "None configured"],
     ["Locator", parsed.locator || "NONE"],

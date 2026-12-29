@@ -127,7 +127,7 @@ def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 
 class Handler(BaseHTTPRequestHandler):
     """Handle browser and API requests for one connection."""
-    server_version = "PacketBeam/0.4.15"
+    server_version = "PacketBeam/0.4.16"
     sys_version = ""
     timeout = 30
 
@@ -504,7 +504,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/backup/preview":
             name = str(data.get("name", ""))
             if not name.startswith("direwolf.conf."):
-                self._json({"error": "Choose a direwolf.conf backup."}, 400)
+                self._json({"error": "Could not preview backup: the selected name is not a direwolf.conf backup. Choose one of the timestamped direwolf.conf backups listed on the Configuration page."}, 400)
                 return
             ok, text = system.read_backup(name)
             if not ok:
@@ -1504,7 +1504,7 @@ class Handler(BaseHTTPRequestHandler):
         """Preview restoring one bpq32.cfg backup with passwords masked."""
         name = str(data.get("name", ""))
         if not name.startswith("bpq32.cfg."):
-            self._json({"error": "Choose a bpq32.cfg backup."}, 400)
+            self._json({"error": "Could not preview backup: the selected name is not a bpq32.cfg backup. Choose one of the timestamped bpq32.cfg backups listed on the BBS & Links page."}, 400)
             return
         ok, text = system.read_backup(name)
         if not ok:
@@ -1534,8 +1534,10 @@ def has_line_break(value: str) -> bool:
 
 
 def recent_log_lines(count: int = 40) -> list[str]:
-    """Return recent Dire Wolf journal lines for the AI context. Read only."""
-    proc = system.run(["journalctl", "-u", "direwolf", "--no-pager", "-n", str(count), "-o", "short-iso"], timeout=8)
+    """Return recent active packet service journal lines (Dire Wolf or LinBPQ) for the AI context. Read only."""
+    eng = engine.load_settings(STATE_DIR)
+    unit = "linbpq" if eng["mode"] == "serial_tnc" else "direwolf"
+    proc = system.run(["journalctl", "-u", unit, "--no-pager", "-n", str(count), "-o", "short-iso"], timeout=8)
     if proc.returncode != 0:
         return []
     return [line for line in proc.stdout.splitlines() if line.strip()][-count:]
@@ -1748,13 +1750,17 @@ def bbs_status_payload() -> dict:
                 if m:
                     freq = m.group(1)
                     break
+    serial_kiss = next((pt for pt in (parsed.get("ports") or []) if pt.get("is_kiss") and pt.get("comport")), None)
     return {
         "linbpq": bpq_state,
         "direwolf_running": bool(dw_state.get("running")),
         "kiss_link": {
+            "transport": "serial" if serial_kiss else "tcp",
+            "serial_device": serial_kiss.get("comport", "") if serial_kiss else "",
+            "serial_baud": serial_kiss.get("speed", "") if serial_kiss else "",
             "direwolf_port": dw_kiss_port,
             "bpq_target": f"{kiss_target[0]}:{kiss_target[1]}" if kiss_target else "",
-            "ports_match": bool(kiss_target and kiss_target[1] == dw_kiss_port),
+            "ports_match": bool(serial_kiss or (kiss_target and kiss_target[1] == dw_kiss_port)),
             "tcp_established": bool(stats.get("kiss_tcp_established")),
         },
         "parsed": parsed,

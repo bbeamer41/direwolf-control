@@ -315,7 +315,7 @@ def detect_digirig(audio: dict, usb: list[dict], serial: list[dict]) -> dict:
     cp210 = [d for d in usb if d.get("kind") == "cp210x-serial"]
     audio_match = None
     for dev in audio.get("capture", []):
-        blob = f"{dev['card_id']} {dev['card_name']} {dev['device_name']}".lower()
+        blob = f"{dev.get('card_id', '')} {dev.get('card_name', '')} {dev.get('device_name', '')}".lower()
         if any(token in blob for token in ("usb", "c-media", "cm108", "digirig")):
             audio_match = dev
             break

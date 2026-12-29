@@ -43,8 +43,7 @@ RADIO_PRESETS = {
         "needs_terminal_kiss": True,
         "kiss_notes": (
             "Put the TM-D700 into TNC PKT mode from the front panel, then from a serial terminal at 9600 baud "
-            "send KISS ON followed by RESTART. To leave KISS mode later, send the KISS exit sequence "
-            "(hex C0 FF C0) or power-cycle the radio."
+            "send KISS ON followed by RESTART."
         ),
     },
     "tm_d710": {
@@ -53,7 +52,7 @@ RADIO_PRESETS = {
         "needs_terminal_kiss": True,
         "kiss_notes": (
             "Select TNC PACKET12 (or PACKET96) on the control head, connect to the control-head PC port at 9600 baud, "
-            "and send KISS ON followed by RESTART. To leave KISS mode later, send hex C0 FF C0 or power-cycle the radio."
+            "and send KISS ON followed by RESTART."
         ),
     },
     "th_d72": {
@@ -62,7 +61,7 @@ RADIO_PRESETS = {
         "needs_terminal_kiss": True,
         "kiss_notes": (
             "Press TNC until PACKET12 appears on the display, connect over USB at 9600 baud, and send KISS ON "
-            "followed by RESTART. To leave KISS mode later, send hex C0 FF C0 or power-cycle the radio."
+            "followed by RESTART."
         ),
     },
     "th_d74": {
@@ -80,7 +79,7 @@ RADIO_PRESETS = {
         "needs_terminal_kiss": True,
         "kiss_notes": (
             "Put your TNC into KISS mode according to its manual before starting LinBPQ. "
-            "Many serial TNCs enter KISS mode with KISS ON and RESTART, and exit with hex C0 FF C0 or a power cycle."
+            "Many serial TNCs enter KISS mode with KISS ON followed by RESTART."
         ),
     },
 }
@@ -91,9 +90,8 @@ PORT_SHARING_WARNING = (
 )
 
 KENWOOD_KISS_WARNING = (
-    "Most Kenwood built-in TNCs require sending KISS ON then RESTART from terminal mode before "
-    "LinBPQ can talk KISS to them. Leaving KISS mode later requires sending the KISS exit escape "
-    "sequence (C0 FF C0) or power-cycling the radio. PacketBeam never sends commands to your radio automatically."
+    "PacketBeam never sends commands to your radio automatically. "
+    "Leaving KISS mode later requires sending the KISS exit escape sequence (hex C0 FF C0) or power-cycling the radio."
 )
 
 DEFAULTS = {
@@ -249,9 +247,16 @@ def enter_kiss_mode(device: str, baud: int, radio_model: str) -> tuple[bool, str
         os.write(fd, b"RESTART\r")
         termios.tcdrain(fd)
     except OSError as exc:
+        import errno as _errno
+        if exc.errno in (_errno.EACCES, _errno.EPERM):
+            return False, (
+                f"Permission denied opening {device}: {exc.strerror or exc}. "
+                "The PacketBeam service user (direwolfctl) is intentionally not in the dialout group so it cannot touch serial ports by accident. "
+                "Either send KISS ON and RESTART from a serial terminal as your own user, or add direwolfctl to the dialout group if you want to use this helper."
+            )
         return False, (
             f"Could not send KISS ON / RESTART to {device} at {baud} baud: {exc.strerror or exc}. "
-            "Check that no other program is using the port and that the PacketBeam service user can access it."
+            "Check that the cable is connected and that no other program (such as a radio launcher) is using the port."
         )
     finally:
         if fd is not None:
