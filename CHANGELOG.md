@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.5 - 2026-12-29
+
+- The LinBPQ configuration editor now refuses to save when a hidden password cannot be matched safely to the saved file. Previously, adding or removing a password line could put the wrong saved password, or the placeholder `********`, into `bpq32.cfg`. Reordering user lines now keeps each user's own password.
+- The LinBPQ editor rejects control characters other than tabs and line breaks.
+- Sending a message or a raw packet now requires an active `PTT` line in `direwolf.conf`, the same check already used for the on-air test frame. The authorization checkbox and the `N0CALL` check still apply first.
+- `scripts/uninstall.sh` now removes the installed PacketBeam program files in `/opt/packetbeam` and `/usr/local/lib/packetbeam`. It still leaves settings and backups unless `--purge` is used, and it does not touch Dire Wolf or LinBPQ.
+- A saved APRS-IS passcode that contains a backslash is restored exactly when the hidden placeholder is left unchanged.
+- If the default password still has to be changed, reloading the dashboard no longer briefly opens the dashboard before the password screen.
+- The raw LinBPQ editor now has a label for screen readers.
+
 ## 0.4.4 - 2026-12-29
 
 - New installations use the default password `packetbeam`, stored only as a hash. The installer no longer writes a plain-text initial password file.
