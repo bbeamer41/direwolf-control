@@ -1,102 +1,88 @@
 # Direwolf Control
 
-A small web dashboard for one machine that runs [Dire Wolf](https://github.com/wb2osz/direwolf), the software TNC. Each Dire Wolf machine gets its own page. There is no central overview.
+Direwolf Control is a web dashboard for controlling [Dire Wolf](https://github.com/wb2osz/direwolf), a program that sends and receives digital radio data. It helps you set up a radio, watch decoded packets, and change settings from a browser.
 
-The page is dark, password protected, and meant for a home LAN or Tailscale. It is not meant for the public internet.
+Install it on the computer that runs Dire Wolf. Each computer gets its own dashboard. The dashboard is password protected and is intended for your home network or Tailscale, never the public internet.
 
-## Quickstart for a newcomer
+New to packet radio? Start with **[Getting started](docs/getting-started.md)**.
 
-1. Copy this repository onto the Dire Wolf computer.
-2. Run the installer as root:
+## Quickstart
 
-   ```bash
-   sudo ./install.sh
-   ```
+You need a Linux computer with Dire Wolf installed. If you already use Dire Wolf, run only the last three commands to install the dashboard.
 
-3. Read the initial password on that computer. Do not paste it into chat or commit it:
+On a new Ubuntu installation:
 
-   ```bash
-   sudo cat /etc/direwolf-control/initial-password
-   ```
+~~~bash
+sudo apt-get install direwolf alsa-utils lsof git
+sudo systemctl disable --now direwolf.service
 
-4. Open `http://<machine-address>:8765` from the LAN or Tailscale and sign in.
-5. Follow the setup wizard. It can set a new password, your callsign, the Digirig audio device, and PTT. It shows a diff before anything is saved.
-6. Use the Health check page if something looks wrong.
+# Create a starter configuration only if none exists
+if [ ! -e /etc/direwolf.conf ]; then
+  zcat /usr/share/doc/direwolf/conf/direwolf.conf.gz | sudo tee /etc/direwolf.conf >/dev/null
+fi
 
-The installer does **not** start Dire Wolf, and it does **not** transmit.
+git clone https://github.com/bbeamer41/direwolf-control.git
+cd direwolf-control
+sudo ./install.sh
+~~~
 
-Change the password later with:
+Then:
 
-```bash
-sudo direwolf-control set-password
-```
+1. Show the initial password on that computer with `sudo cat /etc/direwolf-control/initial-password`.
+2. Open `http://<machine-address>:8765` and sign in.
+3. Follow the [setup wizard](docs/setup-wizard.md).
+4. Open **Health check** if something looks wrong.
 
-## What the page can do
+The installer does not start Dire Wolf, and it does not transmit anything.
 
-- Show whether Dire Wolf is installed, running, and enabled at boot.
-- Start, stop, and restart the `direwolf` service. Each button asks for confirmation because starting Dire Wolf can key the radio.
-- Edit `direwolf.conf`, with validation, a diff preview, and a timestamped backup before every save. Saving does not restart Dire Wolf.
-- Hide the APRS-IS passcode on `IGLOGIN` lines until you choose to reveal it.
-- Show live Dire Wolf journal lines and decoded packets.
-- List ALSA capture and playback devices and serial PTT candidates, and suggest a Digirig when a C-Media USB audio device and a CP210x serial port are present.
-- Show a receive-level meter from Dire Wolf `audio level =` lines.
-- Edit beacon, digipeater, and iGate lines through the same diff and save path. Templates are commented or receive-only unless you change them.
-- Send an APRS message or a TNC2 packet through Dire Wolf's KISS TCP port, only while Dire Wolf is running and only after you check "I am authorizing an on-air transmission".
+## What you can do
 
-Device detection only lists devices. It does not open the Digirig serial port, does not play audio, and does not write to CM108 GPIO or hidraw. Opening a serial port can toggle RTS or DTR and key a radio.
+- Start, stop, and restart Dire Wolf, with a confirmation for each action.
+- Edit `direwolf.conf` with validation, a preview of changes, and automatic backups.
+- Watch decoded packets, logs, and the received audio level.
+- Choose audio and push-to-talk devices, with automatic detection of a Digirig.
+- Edit beacon, digipeater, and internet gateway settings.
+- Send an APRS message after explicitly authorizing the transmission.
 
-## Security model
+## Documentation
 
-- Bind address is `0.0.0.0` port `8765`, but the server rejects clients that are not on loopback, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, or Tailscale CGNAT `100.64.0.0/10`.
-- Use it only on the LAN or over Tailscale. Do not port-forward it to the public internet.
-- Login uses a PBKDF2-SHA256 password hash. The hash lives in `/etc/direwolf-control/control.env`, owned by root, mode `0600`.
-- The session cookie is `HttpOnly` and `SameSite=Strict`.
-- State-changing requests need a CSRF token.
-- Failed logins are rate limited.
-- The dashboard runs as the `direwolfctl` user. That user has a narrow sudoers file for the Dire Wolf service, the dashboard service, the configuration helper, and the Dire Wolf journal.
-- No passwords, passcodes, or keys belong in this repository.
+| For users | |
+| --- | --- |
+| [Getting started](docs/getting-started.md) | Basic terms, equipment, installation, and first login |
+| [Setup wizard](docs/setup-wizard.md) | Each step of the first-time setup |
+| [Connecting a Digirig](docs/hardware-digirig.md) | Cables, device detection, PTT, audio levels, and safety |
+| [Using the dashboard](docs/using-the-dashboard.md) | A tour of every page and button |
+| [Configuration](docs/configuration.md) | Every `direwolf.conf` directive the dashboard knows, and how the editor works |
+| [Beacons, digipeaters, and iGates](docs/beacons-digipeater-igate.md) | How these features work, recommended settings, and operating rules |
+| [Troubleshooting](docs/troubleshooting.md) | Common problems and fixes |
+| [Glossary](docs/glossary.md) | Terms explained |
 
-## Configuration
+| For administrators and developers | |
+| --- | --- |
+| [Security](docs/security.md) | Network access, passwords, permissions, and reporting issues |
+| [Upgrading](docs/upgrading.md) | Updating the dashboard and Dire Wolf |
+| [Uninstall](docs/uninstall.md) | Removing the dashboard |
+| [Architecture](docs/architecture.md) | How the software is built |
+| [Contributing](docs/contributing.md) | Development, tests, and releases |
+| [Changelog](CHANGELOG.md) | Changes in each version |
 
-`/etc/direwolf-control/control.env`:
+## Dashboard settings
+
+The file `/etc/direwolf-control/control.env` is owned by root and can be read only by root.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `BIND` | `0.0.0.0` | Address the dashboard listens on |
-| `PORT` | `8765` | TCP port |
-| `DIREWOLF_CONF` | `/etc/direwolf.conf` | Dire Wolf configuration file |
-| `PASSWORD_HASH` | generated at install | PBKDF2 hash of the dashboard password |
-
-Backups are stored in `/var/lib/direwolf-control/backups`.
-
-## Files installed
-
-- `/opt/direwolf-control` — application, owned by root
-- `/etc/systemd/system/direwolf-control.service` — dashboard service
-- `/etc/sudoers.d/direwolfctl` — narrow sudo rules
-- `/usr/local/lib/direwolf-control/dwctl-helper` — root helper that reads and writes the Dire Wolf configuration
-- `/usr/local/bin/direwolf-control` — command line, including `set-password`
+| `BIND` | `0.0.0.0` | Address the dashboard listens on. The server still rejects clients outside private networks. |
+| `PORT` | `8765` | TCP port. |
+| `DIREWOLF_CONF` | `/etc/direwolf.conf` | Dire Wolf configuration file. |
+| `PASSWORD_HASH` | generated at install | Password hash. Change the password with `sudo direwolf-control set-password`, then restart the dashboard service. |
 
 ## Roadmap
 
-- A guided receive-level adjustment that never transmits.
-- Restore a backup from a list without copying it into the editor first.
-- Per-channel forms when more than one radio channel is configured.
-- Optional log-file tail when `LOGDIR` is set and the journal is not used.
-- A reminder when Graywolf or another program already owns the Digirig.
-- radiopi5 support, once that machine is reachable.
+- A guided way to adjust receive levels without transmitting.
+- Per-channel forms for setups with more than one radio channel.
+- Reading log files from `LOGDIR` in addition to the journal.
 
 ## License
 
 MIT. See [LICENSE](LICENSE).
-
-## Uninstall
-
-This removes the dashboard only. It does not stop or remove Dire Wolf, Graywolf, or Crossbeam.
-
-    sudo systemctl disable --now direwolf-control.service
-    sudo rm -f /etc/systemd/system/direwolf-control.service /etc/sudoers.d/direwolfctl /usr/local/bin/direwolf-control
-    sudo rm -rf /opt/direwolf-control /usr/local/lib/direwolf-control
-    sudo systemctl daemon-reload
-
-Leave /etc/direwolf-control and /var/lib/direwolf-control in place if you want to keep the password hash and configuration backups.

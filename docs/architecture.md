@@ -1,0 +1,124 @@
+# Architecture
+
+This page is for developers who want to understand or change Direwolf Control.
+
+## Overview
+
+Direwolf Control is a web server written in Python using only the standard library. It serves one HTML page, one CSS file, and one JavaScript file. There is no build step and no package installation.
+
+~~~text
+Browser
+   |
+   | HTTP, port 8765
+   v
+direwolf-control.service  (user: direwolfctl)
+   |
+   +-- systemctl show, arecord -l, aplay -l, /sys, /dev listings
+   |
+   +-- sudo --> systemctl start/stop/restart direwolf.service
+   |
+   +-- sudo --> /usr/local/lib/direwolf-control/dwctl-helper  (root)
+   |                 |
+   |                 +-- /etc/direwolf.conf
+   |                 +-- /var/lib/direwolf-control/backups
+   |                 +-- /etc/direwolf-control/control.env
+   |
+   +-- journalctl -u direwolf  --> Server-Sent Events
+   |
+   +-- TCP 127.0.0.1:KISSPORT --> Dire Wolf   (only when the user sends a packet)
+~~~
+
+## Repository layout
+
+| Path | Purpose |
+| --- | --- |
+| `direwolf_control/server.py` | HTTP server, routes, request checks, health checks, and the command-line entry point. |
+| `direwolf_control/auth.py` | Password hashing, sessions, rate limiting, and reading the settings file. |
+| `direwolf_control/conf.py` | Parsing, validating, masking, diffing, and editing `direwolf.conf`. |
+| `direwolf_control/system.py` | Commands and system information: services, audio, USB, serial devices, ports. |
+| `direwolf_control/ax25.py` | Building AX.25 UI frames and wrapping them for KISS. |
+| `direwolf_control/static/` | The browser interface: `index.html`, `app.css`, `app.js`. |
+| `direwolf_control/__init__.py` | Package version. |
+| `direwolf_control/__main__.py` | Allows `python3 -m direwolf_control`. |
+| `deploy/dwctl-helper` | Standalone root helper. It does not import the dashboard package. |
+| `deploy/sudoers-direwolfctl` | Sudo rules for `direwolfctl`. |
+| `deploy/direwolf-control.service` | systemd unit for the dashboard. |
+| `deploy/direwolf-control` | Wrapper installed as `/usr/local/bin/direwolf-control`. |
+| `install.sh` | Installer. Safe to run again. |
+| `tests/` | Unit and HTTP tests using `unittest`. |
+| `scripts/check_links.py` | Checks relative links and anchors in Markdown files. |
+| `docs/` | User and developer documentation. |
+
+## Request flow
+
+1. The handler checks the client address against the allowlist. It ignores forwarded headers.
+2. Static files are served from a fixed list of names.
+3. `POST /api/login` checks the rate limit and the password, then creates a session.
+4. For other API routes, the handler looks up the session cookie.
+5. Every POST except login must include the session's CSRF token.
+6. The handler reads a JSON body, limited to 300 KB, and calls the matching function.
+7. The response is JSON with security headers.
+
+Most routes call `system.py`, which runs commands as argument lists. No command is run through a shell.
+
+### Saving a configuration
+
+1. The browser sends the proposed text to `POST /api/config/preview`, or sends form lines to `POST /api/forms/preview`.
+2. The server restores any masked passcode, validates the text, and returns a masked diff.
+3. The user confirms, and the browser sends `POST /api/config/save` with `confirm: true`.
+4. The server validates again and calls the helper's `write-conf`.
+5. The helper backs up the old file and replaces it atomically.
+6. The server marks setup as complete and returns a message. It does not restart Dire Wolf.
+
+### Sending a packet
+
+`POST /api/send` requires `authorize_transmission` to be exactly `true` and Dire Wolf to be running. It builds an AX.25 frame, wraps it in KISS, and writes it to Dire Wolf's local KISS port.
+
+## Live logs
+
+`GET /api/events` starts `journalctl -u direwolf -f` and streams each line as a Server-Sent Event. `classify_log` marks likely packets and extracts audio levels. At most four streams can be open at once. When the browser disconnects and a write fails, the journal process is stopped.
+
+## Helper and sudo boundary
+
+The dashboard and the helper are separate programs. The helper is installed outside the application directory and uses fixed paths. Its only input is a small set of command names and, for writes, data on standard input.
+
+The dashboard settings file, `/etc/direwolf-control/control.env`, is readable only by root. systemd reads it as an `EnvironmentFile` and passes its values to the dashboard process.
+
+## systemd unit
+
+`direwolf-control.service` runs as `direwolfctl` and starts at boot. It uses several systemd restrictions, listed in [Security](security.md#service-restrictions).
+
+`NoNewPrivileges` is off because the service needs `sudo`. `RestrictSUIDSGID` is also off for the same reason. If you add more hardening, confirm that the dashboard can still read the configuration through the helper.
+
+## Tests
+
+From the repository root:
+
+~~~bash
+python3 -m unittest discover -s tests -v
+python3 scripts/check_links.py
+~~~
+
+| Test file | Covers |
+| --- | --- |
+| `tests/test_core.py` | Configuration parsing, masking, passwords, address allowlist, packet encoding. |
+| `tests/test_review.py` | The root helper in a temporary directory, sessions, and rate limits. |
+| `tests/test_http.py` | A local test server: login, CSRF, logout, saving, service confirmation, and sending. |
+
+The tests mock service actions and use temporary files. They must never start the real Dire Wolf service or write to the real configuration.
+
+## Coding conventions
+
+- Use only the Python standard library. Do not add third-party dependencies.
+- Use plain HTML, CSS, and JavaScript in the browser. Do not load code from a CDN.
+- Run external commands as argument lists. Do not use `shell=True`.
+- Put untrusted text into the page with `textContent`, or escape it with `escapeHtml`.
+- Never log or return secrets. Mask APRS-IS passcodes in normal responses.
+- Device detection must only list devices. It must not open serial ports or hidraw devices, or play audio.
+- Any action that can transmit requires explicit confirmation in both the browser and the server.
+- Write short docstrings for modules and for functions whose behavior is not obvious.
+- Use four spaces for Python indentation.
+
+---
+
+[Back to README and contents](../README.md#documentation) · [Glossary](glossary.md)

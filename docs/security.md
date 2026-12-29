@@ -1,0 +1,197 @@
+# Security
+
+Direwolf Control can start a radio transmitter and edit the settings that control it. Treat access to the dashboard as access to the radio.
+
+## What the dashboard protects against
+
+The dashboard is designed for one trusted operator on a home network.
+
+| Risk | Protection |
+| --- | --- |
+| Someone outside your network opens the dashboard | The server rejects clients outside private, Tailscale, and loopback addresses. |
+| Another device on your network opens the dashboard | A password is required. |
+| Someone guesses the password repeatedly | Failed login attempts are limited. |
+| Another website tries to use your signed-in browser | The session cookie is SameSite=Strict, and every change requires a CSRF token. |
+| A received packet contains harmful text | The page displays log lines as text, not as HTML. |
+| A bug in the dashboard tries to change the whole system | The dashboard runs as a separate user with a short list of allowed administrator commands. |
+
+The dashboard does not encrypt traffic itself. Use it on a trusted home network or through Tailscale.
+
+## Network access
+
+The dashboard listens on port **8765** on all network interfaces by default. It accepts a connection only if the connecting address is in one of these ranges:
+
+- `127.0.0.0/8` and `::1`: the computer itself
+- `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`: private home and office networks
+- `100.64.0.0/10`: addresses used by Tailscale
+
+Other clients receive **403 Forbidden**. The server checks the actual connection address. It does not trust `X-Forwarded-For` or similar headers.
+
+**Never forward port 8765 from your router to the public internet.** Do not publish the dashboard through a public reverse proxy or a public tunnel. A reverse proxy on the same computer would make every outside visitor appear to come from the computer itself.
+
+For remote access, use Tailscale or another private VPN.
+
+Note that Dire Wolf's own KISS and AGW ports, 8001 and 8000, do not require the dashboard password. A program that can reach those ports can send packets through Dire Wolf. Keep those ports off the public internet as well.
+
+## Passwords
+
+- The installer generates a random initial password on the computer.
+- It stores only a **hash** in `/etc/direwolf-control/control.env`. A hash is a one-way result calculated from the password. The dashboard uses PBKDF2-SHA256 with 310,000 iterations and a random salt.
+- The initial plain-text password is written to `/etc/direwolf-control/initial-password`, so you can sign in the first time.
+- Both files are owned by root and have mode `0600`, which means only root can read or write them.
+- New passwords must be at least 12 characters.
+
+After saving the initial password in your password manager, you can remove the initial plain-text file:
+
+~~~bash
+sudo rm /etc/direwolf-control/initial-password
+~~~
+
+Changing the password does not automatically delete the initial password file. Delete it yourself once you no longer need it.
+
+### Change the password
+
+To change a password you know, or reset one you forgot, run these commands on the Dire Wolf computer:
+
+~~~bash
+sudo direwolf-control set-password
+sudo systemctl restart direwolf-control.service
+~~~
+
+The command asks for the new password twice. Nothing appears on the screen while you type.
+
+The second command restarts **only the dashboard**. It is needed because systemd gives the dashboard the password hash when the dashboard starts. Dire Wolf keeps running or stays stopped, as before.
+
+You can also change the password in the first step of the setup wizard. That change takes effect immediately and signs out all sessions.
+
+## Sessions
+
+When you sign in, the server creates a random session and sends it to your browser as the `dwctl_session` cookie.
+
+- **HttpOnly**: scripts on the page cannot read the cookie.
+- **SameSite=Strict**: the browser does not send the cookie with requests started by other websites.
+- Sessions end after **1 hour** of inactivity, or **12 hours** after signing in.
+- **Sign out** deletes the session on the server.
+- Sessions are kept in memory. Restarting the dashboard signs everyone out.
+- Signing in again replaces any previous session presented by that browser.
+
+The cookie does not have the `Secure` flag because the dashboard is normally served over plain HTTP on a LAN or inside Tailscale, which encrypts the connection itself.
+
+## CSRF protection
+
+**CSRF** (cross-site request forgery) is when a malicious website tries to make your browser send a command to another site where you are signed in.
+
+Every signed-in session has a separate CSRF token. The browser must send that token in the `X-CSRF-Token` header with every POST request. The server rejects a missing or wrong token with **403**. GET requests only read information.
+
+## Failed logins
+
+After **5 failed sign-in attempts** from one address within **5 minutes**, that address is blocked until the older attempts expire. The server tracks a limited number of addresses.
+
+## The direwolfctl user
+
+The dashboard runs as the Linux user `direwolfctl`. The installer adds this user to:
+
+- `systemd-journal`, so it can read system logs
+- `audio`, so it can work with audio information
+
+The installer does not add `direwolfctl` to `dialout`. The dashboard never needs to open a serial device.
+
+If you also use this account for remote administration over SSH, install only the public key of a dedicated SSH key.
+
+## Exact sudo rules
+
+`/etc/sudoers.d/direwolfctl` allows these commands as root without a password, and nothing else:
+
+~~~text
+/usr/bin/systemctl start direwolf.service
+/usr/bin/systemctl stop direwolf.service
+/usr/bin/systemctl restart direwolf.service
+/usr/bin/systemctl --no-pager status direwolf.service
+/usr/bin/systemctl start direwolf-control.service
+/usr/bin/systemctl stop direwolf-control.service
+/usr/bin/systemctl restart direwolf-control.service
+/usr/bin/systemctl --no-pager status direwolf-control.service
+/usr/local/lib/direwolf-control/dwctl-helper read-conf
+/usr/local/lib/direwolf-control/dwctl-helper write-conf
+/usr/local/lib/direwolf-control/dwctl-helper list-backups
+/usr/local/lib/direwolf-control/dwctl-helper read-backup *
+/usr/local/lib/direwolf-control/dwctl-helper holders
+/usr/local/lib/direwolf-control/dwctl-helper update-hash
+/usr/bin/journalctl -u direwolf --no-pager -n 300 -o short-iso
+/usr/bin/journalctl -u direwolf -f --no-pager -n 80 -o short-iso
+~~~
+
+`--no-pager` prevents the status and journal commands from opening a text viewer, which could otherwise be used to run other commands.
+
+The wildcard on `read-backup` is limited by the helper: it accepts exactly one backup name, and the name must match the expected timestamp format.
+
+## The root helper
+
+`/usr/local/lib/direwolf-control/dwctl-helper` is owned by root. Other users cannot modify it.
+
+| Command | What it does |
+| --- | --- |
+| `read-conf` | Reads the Dire Wolf configuration. |
+| `write-conf` | Validates the input size, backs up the current file, and writes the new file. |
+| `list-backups` | Lists backup names. |
+| `read-backup NAME` | Reads one backup. |
+| `holders` | Lists programs that have sound, USB serial, or hidraw devices open. |
+| `update-hash` | Stores a new password hash. |
+
+The helper gets the configuration path from the root-owned dashboard settings file. The caller cannot choose a different path. It refuses symbolic links, writes files atomically (completely or not at all), and preserves the configuration file's owner and mode.
+
+Remember that Dire Wolf itself can run commands through some configuration settings, such as `TTCMD` or `SPEECH`. Those commands run as the Dire Wolf service user. Anyone who can sign in to the dashboard can edit that configuration.
+
+## APRS-IS passcodes and backups
+
+- The dashboard masks the passcode on `IGLOGIN` lines, including commented lines, in the editor and in diffs.
+- The full passcode is returned only when a signed-in user selects **Reveal iGate passcode**.
+- Backups are stored in `/var/lib/direwolf-control/backups`. The directory is mode `0700`, and each backup is mode `0600`. Both are owned by root.
+- The main `/etc/direwolf.conf` must be readable by the Dire Wolf service. If it contains a passcode, consider restricting it so that only root can write it and only root and the Dire Wolf group can read it. For example:
+
+~~~bash
+sudo chown root:direwolf /etc/direwolf.conf
+sudo chmod 640 /etc/direwolf.conf
+~~~
+
+The helper preserves the existing owner and permissions on later saves.
+
+## Service restrictions
+
+The dashboard service cannot write to the system directories directly (`ProtectSystem=full`), cannot read home directories (`ProtectHome=yes`), and has its own temporary directory. It does not enable `NoNewPrivileges`, because that setting would prevent the limited sudo commands from working.
+
+## Browser protections
+
+Every normal response includes:
+
+- A **Content Security Policy** that allows scripts and styles only from the dashboard itself.
+- `X-Frame-Options: DENY` and `frame-ancestors 'none'`, which prevent other sites from embedding the page.
+- `X-Content-Type-Options: nosniff`.
+- `Referrer-Policy: no-referrer`.
+- `Cache-Control: no-store`.
+
+The page loads no fonts, scripts, or other files from outside websites.
+
+## What is logged
+
+- The dashboard writes one line to its service journal for each HTTP request: the client address, the method, the path, and the response status. It does not log request bodies or passwords.
+- `sudo` records the commands run by `direwolfctl` in the system journal.
+- Dire Wolf's own output goes to the Dire Wolf journal, depending on how its service is set up.
+
+Read the dashboard log with:
+
+~~~bash
+sudo journalctl -u direwolf-control --no-pager -n 100
+~~~
+
+## Report a security issue
+
+Do not post details of a security problem in a public GitHub issue.
+
+Open the repository's **Security** tab on [GitHub](https://github.com/bbeamer41/direwolf-control/security) and use **Report a vulnerability** if private vulnerability reporting is enabled. If it is not available, open a public issue asking the maintainer to make contact, without describing the problem or including any secrets.
+
+Include the version you are using, what an attacker could do, and the steps to reproduce it. Remove passwords, passcodes, and private location details first.
+
+---
+
+[Back to README and contents](../README.md#documentation) · [Glossary](glossary.md)
