@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.1 - 2026-12-29
+
+- Added llama.cpp (llama-server) as a second AI backend next to Ollama. Choose the backend in the AI helper settings.
+- The chat panel, Explain buttons, configuration suggestions, health check, and on-air responder work with either backend through one small backend interface in `direwolf_control/ai.py`.
+- llama.cpp support uses `/health`, `/v1/models`, and streaming `/v1/chat/completions`. Addresses with or without a trailing `/v1` are accepted, and the model list handles model names that are file paths.
+- Added a friendly "still loading" message while llama-server loads its model, and the health check reports reachable, model loaded, or still loading for the selected backend.
+- Added an optional llama.cpp API key (`--api-key`), sent as a bearer header and stored in its own private file, separate from the Ollama token. It is never shown in the page or logged.
+- Each backend remembers its own address and model. Existing settings keep using Ollama.
+- The dashboard and docs warn that LinBPQ uses port 8080 on the station computer, so llama-server on the same computer should use another port, such as 8081.
+- The address guard, redirect refusal, reply size limits, rate limits, passcode masking, and no-tools rule apply to both backends.
+
 ## 0.3.0 - 2026-12-29
 
 - Added a BBS station step to the setup wizard. It takes the node, BBS, and chat callsigns and aliases, the frequency, and the locator, and shows proposed Dire Wolf and LinBPQ configurations as diffs. It saves nothing.
