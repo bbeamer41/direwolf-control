@@ -59,7 +59,7 @@ class BBSTests(unittest.TestCase):
         self.assertIn("TCPPORT=8001", BPQ)
         for key in ("IDINTERVAL=0", "BTINTERVAL=0", "NODESINTERVAL=0"):
             self.assertIn(key, BPQ)
-        self.assertNotIn("\nLOCATOR=", BPQ)
+        self.assertIn("\nLOCATOR=NONE", BPQ)
         self.assertEqual(bbs.bpq_kiss_target(BPQ), ("127.0.0.1", 8001))
         self.assertEqual(bbs.validate_bpq(BPQ), [])
 
@@ -72,6 +72,31 @@ class BBSTests(unittest.TestCase):
         restored = bbs.restore_secrets(changed, BPQ)
         self.assertIn("s3cret-value", restored)
         self.assertIn("MAXSESSIONS=5", restored)
+
+    def test_node_alias_length_limit(self):
+        base = "NODECALL=N0CALL-7\n"
+        ok = bbs.validate_bpq(base + "NODEALIAS=ABC123\n")
+        self.assertFalse(any("NODEALIAS" in i["message"] for i in ok))
+        bad = bbs.validate_bpq(base + "NODEALIAS=ABCDEFG\n")
+        self.assertTrue(any(i["level"] == "error" and "at most 6" in i["message"] for i in bad))
+        inline = bbs.validate_bpq(base + "nodealias = ABCDEF ; comment that is long\n")
+        self.assertFalse(any("NODEALIAS" in i["message"] for i in inline))
+        self.assertEqual(bbs.validate_station({"node_alias": "abc123"})["node_alias"], "ABC123")
+        with self.assertRaisesRegex(bbs.BBSError, "at most 6"):
+            bbs.validate_station({"node_alias": "ABCDEFG"})
+
+    def test_locator_and_port_description(self):
+        private = bbs.linbpq_proposal(bbs.validate_station({"locator": "AA00AA"}))
+        self.assertIn("\nLOCATOR=NONE\n", private)
+        self.assertNotIn("AA00AA", private)
+        public = bbs.linbpq_proposal(bbs.validate_station({"locator": "AA00AA", "publish_locator": True}))
+        self.assertIn("\nLOCATOR=AA00AA\n", public)
+        self.assertEqual(bbs.validate_bpq(public), [])
+        with self.assertRaises(bbs.BBSError):
+            bbs.validate_station({"publish_locator": True})
+        self.assertTrue(any("LOCATOR" in i["message"] for i in bbs.validate_bpq("NODECALL=N0CALL\nLOCATOR=bad\n")))
+        long_id = bbs.validate_bpq("NODECALL=N0CALL\nPORT\n ID=" + "x" * 31 + "\nENDPORT\n")
+        self.assertTrue(any("truncate" in i["message"] for i in long_id))
 
     def test_validate_bpq_errors(self):
         issues = bbs.validate_bpq("SIMPLE\nPORT\nENDPORT\n")

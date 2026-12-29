@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased - v0.3 BBS station foundation
+## 0.3.0 - 2026-12-29
 
 - Added a BBS station step to the setup wizard. It takes the node, BBS, and chat callsigns and aliases, the frequency, and the locator, and shows proposed Dire Wolf and LinBPQ configurations as diffs. It saves nothing.
 - Added a LinBPQ section to the Status page, with start, stop, and restart behind the same kind of confirmation as Dire Wolf, and the LinBPQ configuration with passwords hidden.
@@ -8,6 +8,10 @@
 - Added health checks for LinBPQ installed, the Dire Wolf KISS port, the LinBPQ KISS connection, and LinBPQ port conflicts.
 - Added the BBS station guide.
 - Roadmap: v1.0 is gated on a working, secured station on radiopi5, and patch releases are allowed between milestones.
+- The bpq32.cfg editor and the setup wizard check that the node alias is at most 6 characters, and the editor warns about port descriptions longer than 30 characters.
+- The setup wizard generates shorter radio port descriptions and lets you choose whether to publish the locator on the public BPQ node map. By default it writes LOCATOR=NONE.
+- The installer restricts LinBPQ's mail and log directories to 0750, owned by linbpq. Added an example LinBPQ service unit that prepares those directories.
+- Fixed reading LinBPQ configuration through the root helper, and fixed errors when leaving some setup wizard steps before their data loaded.
 
 ## 0.2.1 - 2026-12-29
 

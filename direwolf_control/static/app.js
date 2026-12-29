@@ -448,7 +448,14 @@ $("wiz-next").addEventListener("click", async () => {
   }
   if (state.wizard === 2 && $("wiz-audio")) state.wizAudio = $("wiz-audio").value;
   if (state.wizard === 3 && $("wiz-ptt")) state.wizPtt = $("wiz-ptt").value;
-  if (state.wizard === 4) collectBbs();
+  if (state.wizard === 4) {
+    collectBbs();
+    if (state.bbs && state.bbs.enabled && state.bbs.node_alias.trim().length > 6) {
+      $("bbs-error").textContent = "The node alias must be at most 6 characters.";
+      $("bbs-node-alias").focus();
+      return;
+    }
+  }
   if (state.wizard === wizardSteps.length - 1) {
     $("wizard").close();
     if (state.wizContent) {
@@ -889,13 +896,14 @@ function renderBbsStep() {
   $("wiz-body").innerHTML = "<p>Optional. Set up this station as a packet BBS: LinBPQ runs the node, BBS, and chat, and uses Dire Wolf as its radio modem. The wizard only prepares proposals and shows diffs. Nothing is saved or started.</p>"
     + '<label><input id="bbs-enable" type="checkbox" class="check-inline"' + (b.enabled ? " checked" : "") + "> Prepare a BBS station setup</label>"
     + bbsField("bbs-node-call", "Node callsign", b.node_call, "N0CALL-7")
-    + bbsField("bbs-node-alias", "Node alias", b.node_alias, "NODE")
+    + bbsField("bbs-node-alias", "Node alias (up to 6 letters or digits)", b.node_alias, "NODE")
     + bbsField("bbs-bbs-call", "BBS callsign", b.bbs_call, "N0CALL-11")
     + bbsField("bbs-bbs-alias", "BBS alias", b.bbs_alias, "BBS")
     + bbsField("bbs-chat-call", "Chat callsign", b.chat_call, "N0CALL-12")
     + bbsField("bbs-chat-alias", "Chat alias", b.chat_alias, "CHAT")
     + bbsField("bbs-frequency", "Frequency in MHz", b.frequency || "144.990", "144.990")
     + bbsField("bbs-locator", "Locator (grid square, optional)", b.locator, "AA00AA")
+    + '<label><input id="bbs-map" type="checkbox" class="check-inline"' + (b.publish_locator ? " checked" : "") + '> Show this node on the public BPQ node map (otherwise LOCATOR=NONE)</label>'
     + '<label><input id="bbs-rx" type="checkbox" class="check-inline"' + (b.receive_only === false ? "" : " checked") + "> Receive-only first run (leave out PTT so the radio cannot be keyed)</label>"
     + '<p id="bbs-error" class="help"></p>';
 }
@@ -912,6 +920,7 @@ function collectBbs() {
     chat_alias: $("bbs-chat-alias").value,
     frequency: $("bbs-frequency").value,
     locator: $("bbs-locator").value,
+    publish_locator: $("bbs-map").checked,
     receive_only: $("bbs-rx").checked,
     audio: state.wizAudio || "",
     ptt: state.wizPtt || "",

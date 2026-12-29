@@ -9,15 +9,7 @@ Each milestone ships as its own GitHub release, with docs updated in the same re
 - **v0.1.x**: dashboard, setup wizard, health check, config editor with diff and backups, hardening pass, full docs.
 - **v0.2.0**: local AI helper using Ollama (on the same machine or on the network).
 - **v0.2.1**: on-air AI responder for APRS messages (Off by default, dry-run first).
-
-## v0.3: BBS station foundation
-
-- Install LinBPQ on the station machine as a systemd service, with its own service user.
-- The dashboard writes LinBPQ's radio port section so LinBPQ uses Dire Wolf through its KISS TCP port, always shown as a diff first.
-- Pick the node, BBS, and chat callsigns and SSIDs in the setup wizard.
-- First supervised receive-only start of Dire Wolf and LinBPQ, proving decoded packets, the level meter, start and stop, and config save on real hardware.
-
-Status: LinBPQ is installed on bbeamoptiplex, stopped and disabled. Proposed configurations are prepared for review. The dashboard changes are in place. The release waits for the supervised first receive.
+- **v0.3.0**: BBS station foundation with LinBPQ node, BBS, and chat over Dire Wolf KISS, managed from the dashboard; first supervised receive-only run completed.
 
 ## v0.4: BBS and link tools
 

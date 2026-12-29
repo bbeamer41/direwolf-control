@@ -75,6 +75,42 @@ fi
 install -o root -g root -m 0440 "$ROOT/deploy/sudoers-direwolfctl" /etc/sudoers.d/direwolfctl
 visudo -cf /etc/sudoers.d/direwolfctl
 
+# Tighten LinBPQ's mail and log directories if LinBPQ is installed.
+if [ -d /opt/linbpq ] && [ ! -L /opt/linbpq ] && id linbpq >/dev/null 2>&1; then
+  python3 - << 'PY'
+import os, pwd
+u = pwd.getpwnam("linbpq")
+flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+def tighten():
+    base = os.open("/opt/linbpq", flags)
+    try:
+        def one(parent, name):
+            try:
+                return os.open(name, flags, dir_fd=parent)
+            except FileNotFoundError:
+                return None
+        for parts in (("Mail",), ("Mail", "Restart"), ("logs",)):
+            fds = []
+            try:
+                parent = base
+                for part in parts:
+                    fd = one(parent, part)
+                    if fd is None:
+                        break
+                    fds.append(fd)
+                    parent = fd
+                else:
+                    os.fchown(parent, u.pw_uid, u.pw_gid)
+                    os.fchmod(parent, 0o750)
+            finally:
+                for fd in fds:
+                    os.close(fd)
+    finally:
+        os.close(base)
+tighten()
+PY
+fi
+
 systemctl daemon-reload
 systemctl enable direwolf-control.service
 systemctl restart direwolf-control.service

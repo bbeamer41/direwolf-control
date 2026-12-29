@@ -1,0 +1,35 @@
+[Unit]
+Description=LinBPQ packet node, BBS, and chat
+After=network.target direwolf.service
+Wants=direwolf.service
+
+[Service]
+Type=simple
+User=linbpq
+Group=linbpq
+WorkingDirectory=/opt/linbpq
+# Create mail and log directories as the LinBPQ user, without access for others.
+ExecStartPre=/bin/mkdir -p -m 0750 /opt/linbpq/Mail /opt/linbpq/logs
+ExecStartPre=/bin/chmod 0750 /opt/linbpq/Mail /opt/linbpq/logs
+ExecStart=/opt/linbpq/linbpq
+Restart=on-failure
+RestartSec=5
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/linbpq
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

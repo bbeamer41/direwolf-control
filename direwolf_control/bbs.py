@@ -30,6 +30,7 @@ DEFAULTS = {
     "http_port": "8080",
     "telnet_port": "8010",
     "receive_only": True,
+    "publish_locator": False,
 }
 
 
@@ -67,6 +68,8 @@ def validate_station(data: dict) -> dict:
         ("node_alias", "node"), ("bbs_alias", "BBS"), ("chat_alias", "chat"),
     ):
         alias = _clean(values[key]).upper()
+        if key == "node_alias" and len(alias) > 6:
+            raise BBSError("The node alias must be at most 6 characters. LinBPQ rejects longer node aliases.")
         if alias and not ALIAS_RE.fullmatch(alias):
             raise BBSError(f"The {label} alias must be 1 to 6 letters or digits.")
         out[key] = alias
@@ -81,6 +84,9 @@ def validate_station(data: dict) -> dict:
     if locator and not LOCATOR_RE.fullmatch(locator):
         raise BBSError("The locator must be a Maidenhead grid square, for example AA00AA.")
     out["locator"] = locator
+    out["publish_locator"] = bool(values["publish_locator"])
+    if out["publish_locator"] and not locator:
+        raise BBSError("Enter a locator to show this node on the public BPQ node map.")
     audio = _clean(values["audio"])
     if not audio or not re.fullmatch(r"[A-Za-z0-9_:.,=/-]+", audio):
         raise BBSError("Choose an audio device, for example plughw:CARD=Device,DEV=0.")
@@ -149,7 +155,7 @@ def linbpq_port_section(station: dict) -> str:
     return "\n".join([
         "PORT",
         " PORTNUM=2",
-        f" ID={s['frequency']} MHz 1200 baud AFSK via Dire Wolf",
+        f" ID={s['frequency']} 1200bd Dire Wolf",
         " TYPE=ASYNC",
         " PROTOCOL=KISS",
         " IPADDR=127.0.0.1",
@@ -172,7 +178,10 @@ def linbpq_proposal(station: dict, password: str = "") -> str:
     s = station
     pw = password or "<sysop password>"
     node_alias = s["node_alias"] or s["node_call"]
-    locator_note = f" Station locator: {s['locator']} (kept out of this file)." if s["locator"] else ""
+    if s.get("publish_locator") and s["locator"]:
+        locator_line = "; Report this node to the public BPQ node map.\nLOCATOR=" + s["locator"]
+    else:
+        locator_line = "; LOCATOR=NONE keeps this node off the public BPQ node map.\nLOCATOR=NONE"
     parts = [
         "; LinBPQ configuration for a packet BBS station, proposed by Direwolf Control.",
         "",
@@ -189,7 +198,7 @@ def linbpq_proposal(station: dict, password: str = "") -> str:
         "BTINTERVAL=0",
         "NODESINTERVAL=0",
         "",
-        "; LOCATOR is left out on purpose. Setting it makes LinBPQ report to the online BPQ node map." + locator_note,
+        locator_line,
         "",
         "FULL_CTEXT=1",
         "ENABLE_LINKED=A",
@@ -279,6 +288,21 @@ def validate_bpq(text: str) -> list[dict]:
         call = value[1].strip().upper() if len(value) == 2 else ""
         if not CALL_RE.fullmatch(call):
             add("error", node[0], "NODECALL is not a valid callsign.")
+    for number, line in active:
+        body = line.split(";", 1)[0].strip()
+        m = re.match(r"(?i)^(NODEALIAS|LOCATOR|ID)\s*=\s*(.*)$", body)
+        if m:
+            key, value = m.group(1).upper(), m.group(2).strip()
+            if key == "NODEALIAS":
+                if len(value) > 6:
+                    add("error", number, f"NODEALIAS is {len(value)} characters. LinBPQ allows at most 6 characters for the node alias.")
+                elif not value or not re.fullmatch(r"[A-Za-z0-9]+", value):
+                    add("error", number, "NODEALIAS must be 1 to 6 letters or digits.")
+            elif key == "LOCATOR":
+                if value.upper() != "NONE" and not LOCATOR_RE.fullmatch(value.upper()):
+                    add("error", number, "LOCATOR must be a Maidenhead grid square, for example AA00AA, or NONE.")
+            elif key == "ID" and len(value) > 30:
+                add("warning", number, "Port ID is longer than 30 characters. LinBPQ will truncate it.")
     ports = sum(1 for _, l in active if l.upper() == "PORT")
     ends = sum(1 for _, l in active if l.upper() == "ENDPORT")
     if ports != ends:

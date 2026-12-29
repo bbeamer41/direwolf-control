@@ -93,7 +93,7 @@ def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 
 class Handler(BaseHTTPRequestHandler):
     """Handle browser and API requests for one connection."""
-    server_version = "DirewolfControl/0.2.1"
+    server_version = "DirewolfControl/0.3.0"
     sys_version = ""
     timeout = 30
 

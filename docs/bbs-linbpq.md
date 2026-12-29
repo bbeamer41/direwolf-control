@@ -22,7 +22,9 @@ A BBS station usually uses one callsign with different SSIDs (the number after t
 | BBS | N0CALL-11 | BBS |
 | Chat | N0CALL-12 | CHAT |
 
-An alias is a short name that other stations can use instead of the callsign.
+An alias is a short name that other stations can use instead of the callsign. LinBPQ allows at most **6 characters** for the node alias, `NODEALIAS`. For example, `NODE` or `MYNODE` works, but a 7-character alias is rejected when LinBPQ starts. The dashboard and its setup wizard check this length. The wizard also limits the BBS and chat aliases to 6 characters.
+
+A port description, the `ID=` line inside a `PORT` block, should be 30 characters or fewer. LinBPQ truncates longer descriptions. For example: `ID=144.990 1200bd Dire Wolf`.
 
 Dire Wolf still needs its own `MYCALL`. When LinBPQ uses Dire Wolf through KISS, Dire Wolf passes on the frames LinBPQ builds, so Dire Wolf's `MYCALL` is not put on those packets. The proposed configuration sets it to the node callsign, so anything Dire Wolf might send itself is identified as the node.
 
@@ -38,10 +40,22 @@ The LinBPQ configuration prepared by the wizard:
 
 - connects to Dire Wolf with `TYPE=ASYNC`, `PROTOCOL=KISS`, `IPADDR=127.0.0.1`, and `TCPPORT=8001`
 - sets `IDINTERVAL`, `BTINTERVAL`, and `NODESINTERVAL` to 0, so LinBPQ does not send ID beacons, BTEXT beacons, or NODES broadcasts on its own
-- leaves out `LOCATOR`, because setting it makes LinBPQ report to the online BPQ node map
+- sets `LOCATOR=NONE`, unless you enter a locator and check the option to show the node on the public BPQ node map
 - uses conservative link settings: `PACLEN=128`, `MAXFRAME=2`, `RETRIES=10`
 - turns on the built-in BBS and chat with `LINMAIL` and `LINCHAT`
 - sets up telnet and web management for the sysop
+
+## Locator and the public node map
+
+The `LOCATOR` setting decides whether LinBPQ reports the node over the internet to the public BPQ node map.
+
+| Setting | Result |
+| --- | --- |
+| `LOCATOR=AA00AA` | LinBPQ reports the node, with this Maidenhead grid square, to the public map. Anyone can see it there. Use your own grid square. |
+| `LOCATOR=NONE` | The node is not reported to the public map. |
+| No `LOCATOR` line | LinBPQ asks you at startup to add a `LOCATOR` statement. |
+
+A six-character locator describes a small area, roughly a few kilometres across. If you do not want your approximate location to be public, use a four-character locator or `LOCATOR=NONE`.
 
 ## First receive-only run
 
@@ -71,6 +85,24 @@ The **Health check** page adds:
 LinBPQ's web management listens on the HTTP port in `bpq32.cfg` (8080 in the prepared proposal), and telnet on the telnet port (8010). LinBPQ listens on all network interfaces, so keep these ports on your LAN or Tailscale and never forward them from the internet.
 
 The sysop password is stored only on the station machine, in a root-only file. The dashboard hides passwords in the LinBPQ configuration it displays.
+
+## LinBPQ files and permissions
+
+LinBPQ runs as the `linbpq` user. Its `/opt/linbpq/bpq32.cfg` holds the sysop password, so it should be owned by `linbpq` with mode `0640`.
+
+LinBPQ creates its mail and log directories in a world-writable state if they do not exist. The unit file `deploy/linbpq.service` creates them before each start with mode `0750`, owned by `linbpq`. LinBPQ is the only program that writes there, so it does not need other users to have access. The dashboard installer also tightens these directories when LinBPQ is present.
+
+To tighten them by hand:
+
+~~~bash
+sudo install -d -o linbpq -g linbpq -m 0750 /opt/linbpq/Mail /opt/linbpq/logs
+~~~
+
+Copying `deploy/linbpq.service` to `/etc/systemd/system/linbpq.service` does not start the service.
+
+## Receive audio level
+
+The level Dire Wolf prints for a received packet, `audio level = 50(...)`, is best around 50. If it is much higher, lower the Digirig's capture level or the radio's volume. Change only capture controls with `amixer`, and save the settings with `sudo alsactl store`. Some radios send a very strong signal, so lowering only the computer's capture level may not be enough.
 
 ## Safety
 
