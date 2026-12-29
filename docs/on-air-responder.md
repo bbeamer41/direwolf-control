@@ -12,7 +12,7 @@ It is **off by default**. When you want to try it, start with **Dry-run**, which
 2. It looks at each received packet for an APRS message addressed to the responder callsign. An APRS message looks like this: `:N0CALL-AI:What is APRS?{42`. The part after `{` is an optional message number.
 3. It checks the message against the filters and limits below.
 4. It asks the AI model for an answer of at most 67 characters, which is the APRS message limit.
-5. It cleans the answer: only plain printable characters, no `{`, `|`, or `~`, and no more than 67 characters.
+5. It cleans the answer: only plain printable characters, no `{`, `|`, or `~`, and no more than 67 characters. A longer answer is shortened to a complete sentence when one fits, otherwise to the last whole word, so replies do not end mid-word.
 6. In **Dry-run** it writes the reply to the responder log and sends nothing. In **Live** it sends an acknowledgment if the message had a number, then sends the numbered reply through Dire Wolf.
 
 If the model fails, times out, or writes something the content check rejects, the responder sends nothing. It never sends a canned reply.

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.4 - 2026-12-29
+
+- On-air responder replies that are longer than 67 characters now end cleanly. The reply keeps a complete sentence when one fits, and otherwise ends at the last whole word instead of being cut mid-word.
+- The responder's connection to Dire Wolf's KISS port recovers from unexpected errors instead of stopping until the dashboard is restarted. It still reconnects on its own after Dire Wolf restarts or the connection drops.
+- A command that hangs or is missing, such as a slow systemctl or journalctl, now returns an error message instead of failing the dashboard request. Log text that is not valid UTF-8 no longer causes an error.
+- The live log stream now notices a closed browser tab even when Dire Wolf is quiet, so idle tabs no longer hold one of the four log connections. The stream also sends the same security headers as other pages and closes its journalctl process cleanly.
+- The live log page keeps only the most recent 1,000 lines, so a long session stays responsive.
+- Signing in from a page on another website is now refused.
+- Form values for direwolf.conf and LinBPQ settings now reject every kind of line break, including Unicode line separators, so one form field cannot add an extra configuration line.
+- The root helper now writes files completely even if the system writes only part of the data at once. Saving the LinBPQ configuration refuses a path that is not a regular file, cleans up its temporary file if saving fails, and limits how many backup names it tries. Listing device holders gives up if lsof hangs.
+
 ## 0.3.3 - 2026-12-29
 
 - Added support for Ollama thinking models. The dashboard checks each model's capabilities and retries without the thinking option if Ollama says the model does not support it.
