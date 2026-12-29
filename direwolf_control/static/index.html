@@ -41,6 +41,8 @@
       <button data-view="logs" type="button">Live logs</button>
       <button data-view="ai" type="button">AI helper</button>
       <button data-view="responder" type="button">On-air responder</button>
+      <button data-view="bbs" type="button">BBS &amp; Links</button>
+      <button data-view="test" type="button">On-air test</button>
     </nav>
     <div id="live-bar" class="live-bar hidden"><b>On-air responder is LIVE.</b> It can transmit automatic replies. <button type="button" class="danger" id="live-kill">Turn responder off</button></div>
     <div id="banner" class="banner hidden"></div>
@@ -279,6 +281,122 @@
           <thead><tr><th>Time</th><th>From</th><th>Received</th><th>Reply</th><th>Result</th></tr></thead>
           <tbody id="resp-log"><tr><td colspan="5" class="muted">Nothing yet.</td></tr></tbody>
         </table></div>
+      </div>
+    </section>
+
+    <section id="view-bbs" class="view hidden">
+      <div class="card">
+        <div class="row">
+          <h2>BBS &amp; Link tools</h2>
+          <button type="button" class="secondary" id="bbs-refresh">Refresh</button>
+        </div>
+        <p class="muted">Read-only view of LinBPQ, the KISS link to Dire Wolf, heard stations, and BBS messages. Nothing here logs in automatically or transmits. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/bbs-linbpq.md" target="_blank" rel="noopener noreferrer">BBS station guide</a></p>
+        <div class="grid" id="bbs-status-grid"></div>
+        <div id="bbs-sysop-links" class="help mt-07"></div>
+      </div>
+
+      <div class="card">
+        <h3>How to connect to your BBS</h3>
+        <ol id="bbs-connect-steps"></ol>
+      </div>
+
+      <div class="card">
+        <h3>Stations heard &amp; recent connects</h3>
+        <p class="muted">Decoded from Dire Wolf's recent journal and LinBPQ's saved MHEARD list. All callsigns and packet data are untrusted on-air text.</p>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Callsign</th><th>Packets</th><th>Last heard</th><th>Audio level</th><th>Via</th></tr></thead>
+          <tbody id="bbs-heard-body"><tr><td colspan="5" class="muted">No stations heard yet.</td></tr></tbody>
+        </table></div>
+        <h3 class="mt-1">Recent AX.25 connects &amp; disconnects</h3>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Time</th><th>From</th><th>To</th><th>Frame</th><th>Via</th></tr></thead>
+          <tbody id="bbs-connects-body"><tr><td colspan="5" class="muted">No connect frames seen yet.</td></tr></tbody>
+        </table></div>
+        <h3 class="mt-1">LinBPQ MHEARD &amp; BBS log</h3>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Port</th><th>Callsign</th><th>Packets</th><th>Last heard</th></tr></thead>
+          <tbody id="bbs-mheard-body"><tr><td colspan="4" class="muted">No LinBPQ MHEARD entries yet.</td></tr></tbody>
+        </table></div>
+        <details class="mt-07"><summary>Recent LinBPQ BBS log</summary><pre id="bbs-log-tail">No BBS log lines yet.</pre></details>
+      </div>
+
+      <div class="card">
+        <h3>LinBPQ configuration (<code>/opt/linbpq/bpq32.cfg</code>)</h3>
+        <p class="muted">Guided fields update the matching lines in <code>bpq32.cfg</code> while keeping comments and passwords intact. Saving always backs up the current file and never starts or restarts LinBPQ. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/bbs-linbpq.md#linbpq-configuration-editor" target="_blank" rel="noopener noreferrer">Editor guide</a></p>
+        <div class="grid">
+          <div><label for="bpq-f-nodecall">NODECALL</label><input id="bpq-f-nodecall" placeholder="N0CALL-7" spellcheck="false"></div>
+          <div><label for="bpq-f-nodealias">NODEALIAS (max 6 chars)</label><input id="bpq-f-nodealias" maxlength="6" placeholder="NODE" spellcheck="false"></div>
+          <div><label for="bpq-f-locator">LOCATOR (grid or NONE)</label><input id="bpq-f-locator" placeholder="NONE" spellcheck="false"></div>
+          <div><label for="bpq-f-idint">IDINTERVAL (min, 0=off)</label><input id="bpq-f-idint" type="number" min="0" max="1440"></div>
+          <div><label for="bpq-f-btint">BTINTERVAL (min, 0=off)</label><input id="bpq-f-btint" type="number" min="0" max="1440"></div>
+          <div><label for="bpq-f-nodesint">NODESINTERVAL (min, 0=off)</label><input id="bpq-f-nodesint" type="number" min="0" max="1440"></div>
+        </div>
+        <h3 class="mt-1">KISS port parameters</h3>
+        <div class="grid">
+          <div><label for="bpq-f-ip">IPADDR</label><input id="bpq-f-ip" placeholder="127.0.0.1" spellcheck="false"></div>
+          <div><label for="bpq-f-port">TCPPORT</label><input id="bpq-f-port" type="number" min="1" max="65535"></div>
+          <div><label for="bpq-f-txdelay">TXDELAY (ms)</label><input id="bpq-f-txdelay" type="number" min="0" max="2550"></div>
+          <div><label for="bpq-f-txtail">TXTAIL (ms, 50–100 typical)</label><input id="bpq-f-txtail" type="number" min="0" max="2550"></div>
+          <div><label for="bpq-f-persist">PERSIST (0–255)</label><input id="bpq-f-persist" type="number" min="0" max="255"></div>
+          <div><label for="bpq-f-slottime">SLOTTIME (ms)</label><input id="bpq-f-slottime" type="number" min="0" max="2550"></div>
+        </div>
+        <label for="bpq-f-apps" class="mt-07">APPLICATION lines (one per line)</label>
+        <textarea id="bpq-f-apps" class="short" spellcheck="false" placeholder="APPLICATION 1,BBS,,N0CALL-11,BBS,200"></textarea>
+        <div class="row mt-07">
+          <button type="button" id="bpq-guided-preview">Preview guided changes</button>
+          <button type="button" class="secondary" id="bpq-cfg-reload">Reload</button>
+        </div>
+        <p id="bpq-guided-err" class="help"></p>
+
+        <h3 class="mt-1">Raw <code>bpq32.cfg</code> (passwords hidden)</h3>
+        <textarea id="bpq-raw-text" spellcheck="false"></textarea>
+        <div class="row mt-07">
+          <button type="button" id="bpq-raw-preview">Preview diff</button>
+          <button type="button" id="bpq-raw-save" class="hidden">Save bpq32.cfg</button>
+        </div>
+        <div id="bpq-cfg-issues" class="mt-07"></div>
+        <pre id="bpq-cfg-diff" class="hidden mt-07"></pre>
+        <h3 class="mt-1">LinBPQ configuration backups</h3>
+        <div id="bpq-backups" class="muted">None yet.</div>
+      </div>
+    </section>
+
+    <section id="view-test" class="view hidden">
+      <div class="card">
+        <div class="row">
+          <h2>Supervised on-air test checklist</h2>
+          <button type="button" class="secondary" id="test-refresh">Refresh checks</button>
+        </div>
+        <p class="muted">Preparation checklist for your first supervised on-air transmit test. Nothing here transmits automatically or changes your configuration. Every transmit step requires your explicit confirmation and an active PTT setting in <code>direwolf.conf</code>. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/on-air-test.md" target="_blank" rel="noopener noreferrer">On-air test guide</a></p>
+        <div id="test-preflight"></div>
+      </div>
+
+      <div class="card">
+        <h3>Step 1: Monitor the frequency</h3>
+        <label><input id="test-step1" type="checkbox" class="check-inline"> I am the licensed control operator at the radio. The radio is on the intended frequency (or a dummy load) at low power, and the channel is clear.</label>
+      </div>
+
+      <div class="card">
+        <h3>Step 2: PTT and audio readiness</h3>
+        <label><input id="test-step2" type="checkbox" class="check-inline"> I have reviewed the PTT line, TXDELAY, and TXTAIL in <code>direwolf.conf</code>, and I am ready to stop Dire Wolf immediately if PTT sticks or audio sounds distorted.</label>
+      </div>
+
+      <div class="card">
+        <h3>Step 3: Station ID and short test frame</h3>
+        <p id="test-tx-note" class="muted"></p>
+        <label for="test-to">Destination (for example TEST or your own callsign)</label>
+        <input id="test-to" value="TEST" maxlength="9" spellcheck="false">
+        <label for="test-msg">Short ID / test text (max 67 characters)</label>
+        <input id="test-msg" value="Station test de N0CALL" maxlength="67">
+        <label class="mt-07"><input id="test-auth" type="checkbox" class="check-inline"> I explicitly authorize transmitting this one short test frame on the air right now.</label>
+        <div class="row mt-07"><button type="button" id="test-send" disabled>Send one test frame</button></div>
+        <p id="test-send-result" class="help"></p>
+      </div>
+
+      <div class="card">
+        <h3>Step 4: Verify and finish</h3>
+        <label><input id="test-step4a" type="checkbox" class="check-inline"> The radio keyed cleanly and returned to receive promptly after the packet.</label>
+        <label><input id="test-step4b" type="checkbox" class="check-inline"> A second receiver (or local digipeater) decoded the frame cleanly.</label>
       </div>
     </section>
 

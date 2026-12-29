@@ -95,7 +95,7 @@ def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 
 class Handler(BaseHTTPRequestHandler):
     """Handle browser and API requests for one connection."""
-    server_version = "DirewolfControl/0.3.4"
+    server_version = "DirewolfControl/0.4.0"
     sys_version = ""
     timeout = 30
 
@@ -232,6 +232,15 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/linbpq":
             self._json(linbpq_payload())
             return
+        if path == "/api/linbpq/config":
+            self._json(bpq_config_payload())
+            return
+        if path == "/api/bbs/status":
+            self._json(bbs_status_payload())
+            return
+        if path == "/api/onair-test":
+            self._json(onair_test_payload())
+            return
         if path == "/api/config":
             self._json(config_payload(reveal=False))
             return
@@ -297,8 +306,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/linbpq/preview":
             self._bpq_preview(data)
             return
+        if path == "/api/linbpq/forms/preview":
+            self._bpq_forms_preview(data)
+            return
         if path == "/api/linbpq/save":
             self._bpq_save(data)
+            return
+        if path == "/api/linbpq/backup/preview":
+            self._bpq_backup_preview(data)
             return
         if path == "/api/config/preview":
             self._preview(data)
@@ -350,6 +365,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/backup/preview":
             name = str(data.get("name", ""))
+            if not name.startswith("direwolf.conf."):
+                self._json({"error": "Choose a direwolf.conf backup."}, 400)
+                return
             ok, text = system.read_backup(name)
             if not ok:
                 self._json({"error": text}, 400)
@@ -962,10 +980,59 @@ class Handler(BaseHTTPRequestHandler):
         if not ok:
             self._json({"error": message}, 500)
             return
+        state = system.linbpq_unit_state()
         self._json({
             "ok": True,
             "backup": message,
-            "message": "Saved as /opt/linbpq/bpq32.cfg. LinBPQ was not started or restarted.",
+            "restart_needed": bool(state["running"]),
+            "message": (
+                "Saved as /opt/linbpq/bpq32.cfg. LinBPQ is running, so restart it when you are ready for the change to take effect. Saving did not restart it."
+                if state["running"] else
+                "Saved as /opt/linbpq/bpq32.cfg. LinBPQ is not running, so the change will be used the next time it starts."
+            ),
+        })
+
+    def _bpq_forms_preview(self, data: dict) -> None:
+        """Apply guided fields to bpq32.cfg and return a masked diff and validation issues. Nothing is saved."""
+        source, current, err = system.read_bpq()
+        if err:
+            self._json({"error": err}, 500)
+            return
+        fields = data.get("fields")
+        try:
+            proposed = bbs.apply_bpq_fields(current, fields)
+        except bbs.BBSError as exc:
+            self._json({"error": str(exc)}, 400)
+            return
+        issues = bbs.validate_bpq(proposed)
+        self._json({
+            "source": source,
+            "content": bbs.mask_secrets(proposed),
+            "diff": conf.unified_diff(bbs.mask_secrets(current), bbs.mask_secrets(proposed), "/opt/linbpq/bpq32.cfg"),
+            "issues": issues,
+            "errors": sum(1 for i in issues if i["level"] == "error"),
+            "unchanged": current == proposed,
+        })
+
+    def _bpq_backup_preview(self, data: dict) -> None:
+        """Preview restoring one bpq32.cfg backup with passwords masked."""
+        name = str(data.get("name", ""))
+        if not name.startswith("bpq32.cfg."):
+            self._json({"error": "Choose a bpq32.cfg backup."}, 400)
+            return
+        ok, text = system.read_backup(name)
+        if not ok:
+            self._json({"error": text}, 400)
+            return
+        _, current, err = system.read_bpq()
+        if err:
+            self._json({"error": err}, 500)
+            return
+        self._json({
+            "content": bbs.mask_secrets(text),
+            "masked": True,
+            "diff": conf.unified_diff(bbs.mask_secrets(current), bbs.mask_secrets(text), "/opt/linbpq/bpq32.cfg"),
+            "issues": bbs.validate_bpq(text),
         })
 
 
@@ -1129,6 +1196,91 @@ def get_responder():
 def responder_status() -> dict:
     return get_responder().status()
 
+
+
+def bpq_config_payload() -> dict:
+    """Return masked bpq32.cfg, parsed guided fields, validation issues, and bpq32.cfg backups."""
+    source, text, err = system.read_bpq()
+    if err:
+        return {"error": err, "source": "none", "content": "", "fields": bbs.parse_bpq(""), "issues": [], "backups": []}
+    backups = [b for b in system.list_backups() if b.startswith("bpq32.cfg.")]
+    return {
+        "source": source,
+        "path": "/opt/linbpq/bpq32.cfg",
+        "content": bbs.mask_secrets(text),
+        "fields": bbs.parse_bpq(text),
+        "issues": bbs.validate_bpq(text),
+        "backups": backups,
+    }
+
+
+def bbs_status_payload() -> dict:
+    """Return read-only BBS, node, KISS link, heard stations, recent connects, and message counts."""
+    bpq_state = linbpq_payload()
+    dw_state = system.unit_state()
+    _, bpq_text, bpq_err = system.read_bpq()
+    parsed = bbs.parse_bpq(bpq_text if not bpq_err else "")
+    _, dw_text, dw_err = system.read_conf()
+    dw_kiss_port = conf.kiss_port(dw_text) if not dw_err and dw_text else 8001
+    kiss_target = bbs.bpq_kiss_target(bpq_text) if not bpq_err and bpq_text else None
+    stats = system.bbs_stats()
+    activity = bbs.parse_direwolf_activity(recent_log_lines(250))
+    freq = ""
+    if parsed.get("ports"):
+        for pt in parsed["ports"]:
+            if pt.get("is_kiss") and pt.get("id"):
+                m = re.search(r"\b(\d{2,4}\.\d{1,4})\b", pt["id"])
+                if m:
+                    freq = m.group(1)
+                    break
+    return {
+        "linbpq": bpq_state,
+        "direwolf_running": bool(dw_state.get("running")),
+        "kiss_link": {
+            "direwolf_port": dw_kiss_port,
+            "bpq_target": f"{kiss_target[0]}:{kiss_target[1]}" if kiss_target else "",
+            "ports_match": bool(kiss_target and kiss_target[1] == dw_kiss_port),
+            "tcp_established": bool(stats.get("kiss_tcp_established")),
+        },
+        "parsed": parsed,
+        "mheard": bbs.parse_mheard(stats.get("mheard_raw", "")),
+        "mail_count": int(stats.get("mail_count", 0)),
+        "dirmes_present": bool(stats.get("dirmes_present", False)),
+        "bbs_log": stats.get("bbs_log", []),
+        "direwolf_activity": activity,
+        "connect_help": bbs.connect_instructions(parsed, freq),
+    }
+
+
+def onair_test_payload() -> dict:
+    """Return read-only pre-flight checks for the guided supervised on-air test checklist."""
+    dw_state = system.unit_state()
+    bpq_state = system.linbpq_unit_state()
+    exists, dw_text, dw_err = system.read_conf()
+    directives = conf.active_directives(dw_text) if exists and not dw_err else {}
+    mycall = directives.get("MYCALL", [{}])[0].get("args", [""])[0] if directives.get("MYCALL") else ""
+    mycall_ready = bool(mycall and mycall.upper().split("-")[0] != "N0CALL")
+    ptt_lines = [item["raw"] for item in directives.get("PTT", [])]
+    adevice_lines = [item["raw"] for item in directives.get("ADEVICE", [])]
+    kiss_port = conf.kiss_port(dw_text) if exists and not dw_err else 0
+    _, bpq_text, bpq_err = system.read_bpq()
+    parsed_bpq = bbs.parse_bpq(bpq_text if not bpq_err else "")
+    txtail = parsed_bpq.get("kiss", {}).get("txtail", "")
+    txtail_ok = txtail.isdigit() and int(txtail) >= 50
+    dw_running = bool(dw_state.get("running"))
+    return {
+        "direwolf_running": dw_running,
+        "linbpq_running": bool(bpq_state.get("running")),
+        "mycall": mycall,
+        "mycall_ready": mycall_ready,
+        "ptt_configured": bool(ptt_lines),
+        "ptt_lines": ptt_lines,
+        "adevice_configured": bool(adevice_lines),
+        "kiss_port": kiss_port,
+        "bpq_txtail": txtail,
+        "bpq_txtail_ok": txtail_ok,
+        "ready_to_transmit": bool(dw_running and ptt_lines and mycall_ready and kiss_port > 0),
+    }
 
 
 def linbpq_payload() -> dict:
@@ -1497,13 +1649,52 @@ TEMPLATES = {
 }
 
 
+MAX_REQUEST_THREADS = 64
+
+
+class BoundedThreadingHTTPServer(ThreadingHTTPServer):
+    """ThreadingHTTPServer that caps concurrent request worker threads."""
+
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, server_address, RequestHandlerClass, max_threads: int = MAX_REQUEST_THREADS):
+        self._thread_slots = threading.BoundedSemaphore(max_threads)
+        super().__init__(server_address, RequestHandlerClass)
+
+    def process_request(self, request, client_address) -> None:
+        if not self._thread_slots.acquire(blocking=False):
+            try:
+                request.sendall(
+                    b"HTTP/1.1 503 Service Unavailable\r\n"
+                    b"Content-Type: text/plain; charset=utf-8\r\n"
+                    b"Connection: close\r\n\r\n"
+                    b"Server busy.\n"
+                )
+            except OSError:
+                pass
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except Exception:
+            self._thread_slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._thread_slots.release()
+
+
 def serve() -> None:
     """Load settings and run the multithreaded dashboard server."""
     reload_settings()
     ai.remove_obsolete_secrets(STATE_DIR)
     bind = settings.get("BIND", "0.0.0.0")
     port = int(settings.get("PORT", "8765"))
-    httpd = ThreadingHTTPServer((bind, port), Handler)
+    httpd = BoundedThreadingHTTPServer((bind, port), Handler)
     get_responder()
     print(f"Direwolf Control listening on {bind}:{port}", flush=True)
     httpd.serve_forever()

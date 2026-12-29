@@ -263,6 +263,8 @@ function showView(name) {
   if (name === "send") refreshStatus();
   if (name === "ai") loadAi();
   if (name === "responder") loadResponder(true);
+  if (name === "bbs") loadBbs();
+  if (name === "test") loadOnairTest();
   clearInterval(respState.timer);
   respState.timer = name === "responder" ? setInterval(() => loadResponder(false), 5000) : null;
   clearInterval(respState.liveTimer);
@@ -969,3 +971,223 @@ async function previewBbs() {
     + "\n\nLinBPQ (bpq32.cfg, compared with the " + data.linbpq.source + " configuration):\n" + (data.linbpq.diff || "No changes.")
     + "\n\n" + data.linbpq.note;
 }
+
+
+// ------------------------------------------------------------------ BBS & Link tools + LinBPQ config editor
+
+let bpqPendingContent = "";
+
+function showBpqIssues(issues) {
+  $("bpq-cfg-issues").innerHTML = (issues || []).map((i) =>
+    '<div class="issue ' + escapeHtml(i.level) + '">Line ' + escapeHtml(i.line || "-") + ": " + escapeHtml(i.message) + "</div>"
+  ).join("");
+}
+
+async function loadBbs() {
+  await Promise.all([loadBbsStatus(), loadBpqConfig()]);
+}
+
+async function loadBbsStatus() {
+  const data = await api("/api/bbs/status");
+  if (data.login_required || data.error) return;
+  const bpq = data.linbpq || {};
+  const kiss = data.kiss_link || {};
+  const parsed = data.parsed || {};
+  const items = [
+    ["LinBPQ", bpq.running ? "Running" : (bpq.active_state || "stopped")],
+    ["Node", (parsed.nodecall || "—") + (parsed.nodealias ? " (" + parsed.nodealias + ")" : "")],
+    ["KISS link", kiss.tcp_established ? ("Connected (" + (kiss.bpq_target || ("port " + kiss.direwolf_port)) + ")") : (kiss.ports_match ? "Configured, not connected" : "Ports do not match")],
+    ["BBS messages", String(data.mail_count || 0) + (data.dirmes_present ? "" : " (no DIRMES.SYS yet)")],
+    ["AXIP links", parsed.axip_present ? (String((parsed.axip_maps || []).length) + " MAP link(s)") : "None configured"],
+    ["Locator", parsed.locator || "NONE"],
+  ];
+  $("bbs-status-grid").innerHTML = items.map(([k, v]) =>
+    '<div class="stat"><span class="muted">' + escapeHtml(k) + "</span><b>" + escapeHtml(v) + "</b></div>"
+  ).join("");
+
+  const host = window.location.hostname || "127.0.0.1";
+  const linkParts = [];
+  if (parsed.http_port) {
+    const webUrl = "http://" + host + ":" + parsed.http_port + "/";
+    linkParts.push('LinBPQ sysop web UI: <a href="' + escapeHtml(webUrl) + '" target="_blank" rel="noopener noreferrer">' + escapeHtml(webUrl) + "</a> (LAN or Tailscale only; reachable only when LinBPQ is running).");
+  }
+  if (parsed.telnet_port) {
+    linkParts.push("Telnet port: " + escapeHtml(host + ":" + parsed.telnet_port) + ".");
+  }
+  $("bbs-sysop-links").innerHTML = linkParts.join(" ");
+
+  const steps = (data.connect_help && data.connect_help.steps) || [];
+  $("bbs-connect-steps").innerHTML = steps.map((s) => "<li>" + escapeHtml(s) + "</li>").join("");
+
+  const heard = (data.direwolf_activity && data.direwolf_activity.heard) || [];
+  $("bbs-heard-body").innerHTML = heard.length
+    ? heard.map((h) => "<tr><td>" + escapeHtml(h.call) + "</td><td>" + escapeHtml(h.packets) + "</td><td>" + escapeHtml(h.last_seen) + "</td><td>" + escapeHtml(h.audio_level == null ? "—" : h.audio_level) + "</td><td>" + escapeHtml(h.via || "direct") + "</td></tr>").join("")
+    : '<tr><td colspan="5" class="muted">No stations heard in recent Dire Wolf logs yet.</td></tr>';
+
+  const connects = (data.direwolf_activity && data.direwolf_activity.connects) || [];
+  $("bbs-connects-body").innerHTML = connects.length
+    ? connects.map((c) => "<tr><td>" + escapeHtml(c.time) + "</td><td>" + escapeHtml(c.source) + "</td><td>" + escapeHtml(c.destination) + "</td><td>" + escapeHtml(c.kind) + "</td><td>" + escapeHtml(c.via || "direct") + "</td></tr>").join("")
+    : '<tr><td colspan="5" class="muted">No AX.25 connect or disconnect frames seen yet.</td></tr>';
+
+  const mheard = data.mheard || [];
+  $("bbs-mheard-body").innerHTML = mheard.length
+    ? mheard.map((m) => "<tr><td>" + escapeHtml(m.port || "—") + "</td><td>" + escapeHtml(m.call) + "</td><td>" + escapeHtml(m.packets) + "</td><td>" + escapeHtml(m.last_seen || "—") + "</td></tr>").join("")
+    : '<tr><td colspan="4" class="muted">No LinBPQ MHEARD entries yet.</td></tr>';
+
+  const logLines = data.bbs_log || [];
+  $("bbs-log-tail").textContent = logLines.length ? logLines.join("\n") : "No BBS log lines yet.";
+}
+
+async function loadBpqConfig() {
+  const data = await api("/api/linbpq/config");
+  if (data.login_required) return;
+  if (data.error) { banner(data.error, "bad"); return; }
+  const f = data.fields || {};
+  const k = f.kiss || {};
+  $("bpq-f-nodecall").value = f.nodecall || "";
+  $("bpq-f-nodealias").value = f.nodealias || "";
+  $("bpq-f-locator").value = f.locator || "";
+  $("bpq-f-idint").value = f.idinterval || "";
+  $("bpq-f-btint").value = f.btinterval || "";
+  $("bpq-f-nodesint").value = f.nodesinterval || "";
+  $("bpq-f-ip").value = k.ipaddr || "";
+  $("bpq-f-port").value = k.tcpport || "";
+  $("bpq-f-txdelay").value = k.txdelay || "";
+  $("bpq-f-txtail").value = k.txtail || "";
+  $("bpq-f-persist").value = k.persist || "";
+  $("bpq-f-slottime").value = k.slottime || "";
+  $("bpq-f-apps").value = (f.applications || []).map((a) => a.raw).join("\n");
+  $("bpq-raw-text").value = data.content || "";
+  bpqPendingContent = data.content || "";
+  showBpqIssues(data.issues || []);
+  $("bpq-cfg-diff").classList.add("hidden");
+  $("bpq-raw-save").classList.add("hidden");
+  $("bpq-guided-err").textContent = "";
+  const backups = data.backups || [];
+  $("bpq-backups").innerHTML = backups.length
+    ? backups.map((name) => '<div class="row"><span>' + escapeHtml(name) + '</span><button type="button" class="secondary" data-bpq-backup="' + escapeHtml(name) + '">Preview restore</button></div>').join("")
+    : "None yet.";
+}
+
+$("bbs-refresh").addEventListener("click", loadBbs);
+$("bpq-cfg-reload").addEventListener("click", loadBpqConfig);
+
+$("bpq-guided-preview").addEventListener("click", async () => {
+  $("bpq-guided-err").textContent = "";
+  const apps = $("bpq-f-apps").value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const fields = {
+    nodecall: $("bpq-f-nodecall").value,
+    nodealias: $("bpq-f-nodealias").value,
+    locator: $("bpq-f-locator").value,
+    idinterval: $("bpq-f-idint").value,
+    btinterval: $("bpq-f-btint").value,
+    nodesinterval: $("bpq-f-nodesint").value,
+    kiss: {
+      ipaddr: $("bpq-f-ip").value,
+      tcpport: $("bpq-f-port").value,
+      txdelay: $("bpq-f-txdelay").value,
+      txtail: $("bpq-f-txtail").value,
+      persist: $("bpq-f-persist").value,
+      slottime: $("bpq-f-slottime").value,
+    },
+    applications: apps,
+  };
+  const data = await api("/api/linbpq/forms/preview", { method: "POST", body: JSON.stringify({ fields }) });
+  if (data.error) { $("bpq-guided-err").textContent = data.error; return; }
+  $("bpq-raw-text").value = data.content || "";
+  bpqPendingContent = data.content || "";
+  showBpqIssues(data.issues || []);
+  $("bpq-cfg-diff").textContent = data.diff || "No changes.";
+  $("bpq-cfg-diff").classList.remove("hidden");
+  $("bpq-raw-save").classList.toggle("hidden", data.errors > 0 || data.unchanged);
+});
+
+$("bpq-raw-preview").addEventListener("click", async () => {
+  const content = $("bpq-raw-text").value;
+  const data = await api("/api/linbpq/preview", { method: "POST", body: JSON.stringify({ content }) });
+  if (data.error) { banner(data.error, "bad"); return; }
+  bpqPendingContent = content;
+  showBpqIssues(data.issues || []);
+  $("bpq-cfg-diff").textContent = data.diff || "No changes.";
+  $("bpq-cfg-diff").classList.remove("hidden");
+  $("bpq-raw-save").classList.toggle("hidden", data.errors > 0 || data.unchanged);
+});
+
+$("bpq-raw-save").addEventListener("click", async () => {
+  const ok = await confirmDialog(
+    "Save /opt/linbpq/bpq32.cfg?",
+    "A backup of the current bpq32.cfg will be created first. Saving does not start or restart LinBPQ."
+  );
+  if (!ok) return;
+  const data = await api("/api/linbpq/save", { method: "POST", body: JSON.stringify({ content: $("bpq-raw-text").value, confirm: true }) });
+  if (data.error) { banner(data.error, "bad"); return; }
+  banner((data.message || "Saved.") + (data.backup ? " Backup: " + data.backup : ""), "ok");
+  loadBpqConfig();
+});
+
+$("bpq-backups").addEventListener("click", async (event) => {
+  const btn = event.target.closest("[data-bpq-backup]");
+  if (!btn) return;
+  const data = await api("/api/linbpq/backup/preview", { method: "POST", body: JSON.stringify({ name: btn.dataset.bpqBackup }) });
+  if (data.error) { banner(data.error, "bad"); return; }
+  $("bpq-raw-text").value = data.content || "";
+  showBpqIssues(data.issues || []);
+  $("bpq-cfg-diff").textContent = data.diff || "No changes.";
+  $("bpq-cfg-diff").classList.remove("hidden");
+  $("bpq-raw-save").classList.remove("hidden");
+});
+
+// ------------------------------------------------------------------ Supervised on-air test checklist
+
+let onairState = null;
+
+function updateOnairButton() {
+  const ready = Boolean(onairState && onairState.ready_to_transmit);
+  const stepsOk = $("test-step1").checked && $("test-step2").checked && $("test-auth").checked;
+  $("test-send").disabled = !(ready && stepsOk);
+}
+
+async function loadOnairTest() {
+  const data = await api("/api/onair-test");
+  if (data.login_required || data.error) return;
+  onairState = data;
+  const checks = [
+    ["Dire Wolf running", data.direwolf_running, data.direwolf_running ? "Running." : "Stopped. Start Dire Wolf only when you are ready."],
+    ["Active PTT in direwolf.conf", data.ptt_configured, data.ptt_configured ? ("Configured: " + (data.ptt_lines || []).join(", ")) : "Receive-only mode: no active PTT line in direwolf.conf. Dire Wolf cannot key the radio."],
+    ["Station callsign (MYCALL)", data.mycall_ready, data.mycall ? ("MYCALL is " + data.mycall) : "MYCALL is not set."],
+    ["Audio device (ADEVICE)", data.adevice_configured, data.adevice_configured ? "Configured." : "ADEVICE is missing."],
+    ["LinBPQ KISS TXTAIL", data.bpq_txtail_ok, data.bpq_txtail ? ("TXTAIL=" + data.bpq_txtail + " ms") : "TXTAIL is not set in bpq32.cfg (LinBPQ defaults to 30 ms; 50–100 ms is recommended)."],
+  ];
+  $("test-preflight").innerHTML = checks.map(([name, ok, detail]) =>
+    '<div class="check"><span class="dot ' + (ok ? "ok" : "bad") + '"></span><div><b>' + escapeHtml(name) + "</b><div>" + escapeHtml(detail) + "</div></div></div>"
+  ).join("");
+  if (data.mycall && $("test-msg").value === "Station test de N0CALL") {
+    $("test-msg").value = "Station test de " + data.mycall;
+  }
+  $("test-tx-note").textContent = data.ready_to_transmit
+    ? "Pre-flight checks pass. Complete Steps 1 and 2 and check the authorization box below to send one short test frame."
+    : "Transmit is disabled until Dire Wolf is running with an active PTT line and a real MYCALL in direwolf.conf.";
+  updateOnairButton();
+}
+
+$("test-refresh").addEventListener("click", loadOnairTest);
+["test-step1", "test-step2", "test-auth"].forEach((id) => $(id).addEventListener("change", updateOnairButton));
+
+$("test-send").addEventListener("click", async () => {
+  if (!onairState || !onairState.ready_to_transmit) return;
+  const ok = await confirmDialog(
+    "Transmit one short test frame?",
+    "This will ask Dire Wolf to transmit one packet on the air right now. Confirm that the channel is clear and you are monitoring the radio."
+  );
+  if (!ok) return;
+  const payload = {
+    kind: "message",
+    to: $("test-to").value.trim(),
+    text: $("test-msg").value.trim(),
+    authorize_transmission: true,
+  };
+  const data = await api("/api/send", { method: "POST", body: JSON.stringify(payload) });
+  $("test-send-result").textContent = data.message || data.error || "";
+  $("test-auth").checked = false;
+  updateOnairButton();
+});
