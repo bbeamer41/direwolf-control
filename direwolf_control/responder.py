@@ -247,11 +247,36 @@ def sanitize_reply(text: str) -> str:
     text = re.sub(r"\s+", " ", text).strip()
     text = text.strip('"').strip()
     if len(text) > MAX_REPLY:
-        cut = text[:MAX_REPLY]
-        if " " in cut[40:]:
-            cut = cut[:cut.rfind(" ")]
-        text = cut.rstrip(" ,;:-")
+        text = _trim_reply(text)
     return text
+
+
+_SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
+
+
+def _trim_reply(text: str) -> str:
+    """Shorten a reply to MAX_REPLY characters, ending at a sentence or word boundary.
+
+    A complete sentence is preferred when it uses at least a third of the limit.
+    Otherwise the reply ends at the last whole word, with trailing punctuation removed.
+    """
+    window = text[:MAX_REPLY + 1]
+    ends = [m.end() for m in _SENTENCE_END.finditer(window) if m.end() <= MAX_REPLY]
+    if ends and ends[-1] >= MAX_REPLY // 3:
+        return window[:ends[-1]].strip()
+    cut = text[:MAX_REPLY]
+    if text[MAX_REPLY] != " " and " " in cut:
+        cut = cut[:cut.rfind(" ")]
+    cut = cut.rstrip(" ,;:-")
+    # Do not end on a dangling joining word such as "and" or "the".
+    words = cut.split(" ")
+    while len(words) > 3 and words[-1].lower().strip(".,;:!?") in _DANGLING:
+        words.pop()
+        cut = " ".join(words).rstrip(" ,;:-")
+    return cut
+
+
+_DANGLING = {"a", "an", "the", "and", "or", "but", "of", "to", "in", "on", "for", "with", "is", "are", "that", "as", "by", "at", "from"}
 
 
 def content_problem(text: str) -> str:
@@ -548,30 +573,38 @@ class Responder:
 
     def _run(self) -> None:
         while not self._stop.is_set():
-            with self.lock:
-                mode = self.settings["mode"]
-            if mode == "off":
-                self.connected = False
-                self.worker_note = "Off."
-                self._stop.wait(3)
-                continue
-            if not self.direwolf_running():
-                self.connected = False
-                self.worker_note = "Waiting for Dire Wolf to start."
-                self._stop.wait(5)
-                continue
-            _, port = self.station_info()
-            if not port:
-                self.worker_note = "KISS TCP is disabled in direwolf.conf."
-                self._stop.wait(10)
-                continue
             try:
-                self._listen(port)
-            except OSError:
-                pass
+                self._run_once()
+            except Exception as exc:  # the listener thread must survive unexpected errors
+                self.connected = False
+                self.worker_note = f"Listener error: {type(exc).__name__}. Retrying."
+                self._stop.wait(5)
+
+    def _run_once(self) -> None:
+        with self.lock:
+            mode = self.settings["mode"]
+        if mode == "off":
             self.connected = False
-            self.worker_note = "Not connected to Dire Wolf. Retrying."
+            self.worker_note = "Off."
+            self._stop.wait(3)
+            return
+        if not self.direwolf_running():
+            self.connected = False
+            self.worker_note = "Waiting for Dire Wolf to start."
             self._stop.wait(5)
+            return
+        _, port = self.station_info()
+        if not port:
+            self.worker_note = "KISS TCP is disabled in direwolf.conf."
+            self._stop.wait(10)
+            return
+        try:
+            self._listen(port)
+        except OSError:
+            pass
+        self.connected = False
+        self.worker_note = "Not connected to Dire Wolf. Retrying."
+        self._stop.wait(5)
 
     def _listen(self, port: int) -> None:
         decoder = ax25.KissDecoder()
