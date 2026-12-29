@@ -115,7 +115,7 @@ async function refreshStatus() {
   updateInstallNotices();
 }
 
-const INSTALL_NOTICE = "Dire Wolf isn't installed on this machine. To install it on Ubuntu or Debian, run: sudo apt install direwolf. PacketBeam will not install or start Dire Wolf automatically. You can still use the setup wizard to create and save a configuration.";
+const INSTALL_NOTICE = "Dire Wolf isn't installed on this machine. The PacketBeam installer normally installs it, stopped and disabled: sudo ./install.sh. You can also run: sudo apt install direwolf. PacketBeam will not start Dire Wolf automatically. You can still use the setup wizard to create and save a configuration.";
 
 function updateInstallNotices() {
   const missing = !!(state.status && state.status.installed === false);

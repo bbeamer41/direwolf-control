@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.8 - 2026-12-29
+
+- `install.sh` now installs Dire Wolf and LinBPQ as well as PacketBeam, unless they are already installed or skipped with `--no-direwolf` or `--no-linbpq`.
+- Dire Wolf is installed from the Ubuntu or Debian package only when it is missing. An existing Dire Wolf, including one that is running, is left untouched. A Dire Wolf installed by this installer is stopped and disabled, and `/etc/direwolf.conf` is not created. If no Dire Wolf service unit exists, the installer adds one that runs as the `direwolf` user with the `audio` group.
+- LinBPQ is downloaded from the official download page for the machine's architecture and checked against a pinned SHA-256 checksum. It is installed in `/opt/linbpq` with the `linbpq` user and `linbpq.service`, stopped and disabled. No `bpq32.cfg` is created. An existing LinBPQ binary is replaced only with `--upgrade-linbpq`, and only while LinBPQ is stopped. An existing `bpq32.cfg` is never overwritten.
+- The installer ends with a summary of PacketBeam, Dire Wolf, and LinBPQ.
+- `scripts/uninstall.sh` still leaves Dire Wolf and LinBPQ in place. `--purge-radio-software` removes them only if this installer installed them, and keeps their configuration files.
+- When the BBS wizard prepares a new `bpq32.cfg` and port 8080 is already used by another program, it chooses the next free web port from 8081 to 8099 and says so.
+- The notice shown when Dire Wolf is missing now says that the PacketBeam installer normally installs it.
+
 ## 0.4.7 - 2026-12-29
 
 - The setup wizard no longer includes a password step. The password is set on the first-login screen, and it can be changed later with **Change password**.

@@ -126,7 +126,7 @@ def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 
 class Handler(BaseHTTPRequestHandler):
     """Handle browser and API requests for one connection."""
-    server_version = "PacketBeam/0.4.7"
+    server_version = "PacketBeam/0.4.8"
     sys_version = ""
     timeout = 30
 
@@ -626,7 +626,7 @@ class Handler(BaseHTTPRequestHandler):
         if state["running"]:
             saved_message = "Saved. Dire Wolf is running, so restart it when you are ready for the change to take effect. Saving did not restart it."
         elif not state["installed"]:
-            saved_message = "Saved. Dire Wolf isn't installed on this machine, so nothing was started. Install it with: sudo apt install direwolf"
+            saved_message = "Saved. Dire Wolf isn't installed on this machine, so nothing was started. Install it by running the PacketBeam installer again, or with: sudo apt install direwolf"
         else:
             saved_message = "Saved. Dire Wolf is not running, so the change will be used the next time it starts."
         self._json({
@@ -1113,6 +1113,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         source, bpq_current, bpq_err = system.read_bpq()
         dw = bbs.direwolf_proposal(station, current)
+        port_note = choose_free_http_port(station, data, source)
         bpq = bbs.linbpq_proposal(station)
         self._json({
             "station": station,
@@ -1127,7 +1128,9 @@ class Handler(BaseHTTPRequestHandler):
                 "diff": conf.unified_diff(bbs.mask_secrets(bpq_current), bpq, "/opt/linbpq/bpq32.cfg"),
                 "issues": bbs.validate_bpq(bpq),
                 "error": bpq_err,
-                "note": "The sysop password is filled in only on this machine when the configuration is applied.",
+                "note": "The sysop password is filled in only on this machine when the configuration is applied."
+                + (" " + port_note if port_note else ""),
+                "http_port_note": port_note,
             },
         })
 
@@ -1608,8 +1611,8 @@ def mark_setup_complete() -> None:
 
 
 DIREWOLF_INSTALL_HINT = (
-    "To install it on Ubuntu or Debian, run: sudo apt install direwolf. "
-    "PacketBeam will not install or start Dire Wolf automatically. "
+    "The PacketBeam installer normally installs it, stopped and disabled. You can also run: sudo apt install direwolf. "
+    "PacketBeam will not start Dire Wolf automatically. "
     "You can still create and save the configuration before installing it."
 )
 
@@ -1637,6 +1640,33 @@ def starter_from_lines(replacements: dict) -> tuple[str, str]:
     if problem:
         return "", problem
     return conf.starter_config(mycall, modem, first("ADEVICE"), first("PTT")), ""
+
+
+
+def choose_free_http_port(station: dict, data: dict, source: str) -> str:
+    """Use a free LinBPQ web port when the default 8080 is already taken.
+
+    Only a newly generated configuration is changed, and only when the caller
+    did not choose an HTTP port. Returns a note for the user, or an empty string.
+    """
+    if source == "live":
+        return ""
+    if "http_port" in data and str(data.get("http_port") or "").strip():
+        return ""
+    if station.get("http_port") != "8080":
+        return ""
+    used = {item["port"] for item in system.listening_ports()}
+    if 8080 not in used:
+        return ""
+    reserved = used | {int(station["telnet_port"]), int(station["kiss_port"]), 8000, 8001}
+    for port in range(8081, 8100):
+        if port not in reserved:
+            station["http_port"] = str(port)
+            return (
+                f"Port 8080 is already used by another program on this machine, "
+                f"so the LinBPQ web page will use port {port} instead."
+            )
+    return "Port 8080 is already used by another program on this machine, and no free nearby web port was found."
 
 
 def status_payload() -> dict:

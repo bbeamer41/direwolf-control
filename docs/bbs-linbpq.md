@@ -28,10 +28,29 @@ A port description, the `ID=` line inside a `PORT` block, should be 30 character
 
 Dire Wolf still needs its own `MYCALL`. When LinBPQ uses Dire Wolf through KISS, Dire Wolf passes on the frames LinBPQ builds, so Dire Wolf's `MYCALL` is not put on those packets. The proposed configuration sets it to the node callsign, so anything Dire Wolf might send itself is identified as the node.
 
+## Installing LinBPQ
+
+`sudo ./install.sh` installs LinBPQ if `/opt/linbpq/linbpq` is missing. It downloads the official build for the machine:
+
+| Architecture | Download |
+| --- | --- |
+| x86_64 | `linbpq64` |
+| 32-bit x86 | `linbpq` |
+| 64-bit ARM, such as a Raspberry Pi running a 64-bit OS | `pilinbpq64` |
+| 32-bit ARM | `pilinbpq` |
+
+The download is checked against a pinned SHA-256 checksum before it is installed. The web pages come from `HTMLPages.zip`, which is also checked. LinBPQ is left stopped and disabled, and no `bpq32.cfg` is created. An existing LinBPQ binary is left alone unless you pass `--upgrade-linbpq`, and an existing `bpq32.cfg` is never overwritten.
+
+## License and downloads
+
+The LinBPQ source files carry this notice: "LinBPQ/BPQ32 is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version." Redistribution is therefore allowed under GPLv3 or later, including the requirement to provide the corresponding source.
+
+PacketBeam does not include the LinBPQ binary or its web pages. The installer downloads them from John Wiseman's official download page when it installs LinBPQ.
+
 ## Setup steps
 
 1. Install Dire Wolf and PacketBeam as described in [Getting started](getting-started.md).
-2. Install LinBPQ as a service with its own user, stopped and disabled, until you are ready.
+2. LinBPQ is installed by `sudo ./install.sh` as a service with its own user, stopped and disabled, until you are ready.
 3. Open the **Setup wizard** and go to the **BBS station** step. Enter the node, BBS, and chat callsigns and aliases, the frequency, and optionally your locator. Leave **Receive-only first run** checked.
 4. On the review step, read both diffs: one for `direwolf.conf` and one for LinBPQ's `bpq32.cfg`.
 5. Nothing is saved by the wizard, and nothing is started. Apply a configuration only when the station owner approves it.

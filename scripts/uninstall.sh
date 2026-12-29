@@ -7,14 +7,19 @@
 set -euo pipefail
 
 PURGE=0
+PURGE_RADIO=0
 for arg in "$@"; do
   case "$arg" in
     --purge)
       PURGE=1
       ;;
+    --purge-radio-software)
+      PURGE_RADIO=1
+      ;;
     -h|--help)
       echo "Usage: sudo ./scripts/uninstall.sh [--purge]"
       echo "  --purge  Also remove /etc/packetbeam and /var/lib/packetbeam."
+      echo "  --purge-radio-software  Also remove Dire Wolf and LinBPQ if the PacketBeam installer installed them."
       exit 0
       ;;
     *)
@@ -47,6 +52,33 @@ rm -rf /opt/packetbeam /usr/local/lib/packetbeam
 systemctl daemon-reload
 visudo -c
 
+if [ "$PURGE_RADIO" -eq 1 ]; then
+  marker=/var/lib/packetbeam/radio-software-installed-by-packetbeam
+  if [ ! -f "$marker" ]; then
+    echo "No record that this installer installed Dire Wolf or LinBPQ. They were left in place."
+  else
+    if grep -qx direwolf "$marker"; then
+      systemctl disable --now direwolf.service >/dev/null 2>&1 || true
+      if [ -f /etc/systemd/system/direwolf.service ] && grep -q 'Dire Wolf software TNC' /etc/systemd/system/direwolf.service; then
+        rm -f /etc/systemd/system/direwolf.service
+      fi
+      apt-get remove -y direwolf || true
+      echo "Removed Dire Wolf. /etc/direwolf.conf was kept."
+    fi
+    if grep -qx linbpq "$marker"; then
+      systemctl disable --now linbpq.service >/dev/null 2>&1 || true
+      rm -f /etc/systemd/system/linbpq.service
+      if [ -d /opt/linbpq ] && [ ! -L /opt/linbpq ]; then
+        find /opt/linbpq -mindepth 1 -maxdepth 1 ! -name bpq32.cfg ! -name bpq32.cfg.proposed -exec rm -rf {} +
+      fi
+      echo "Removed the LinBPQ program. bpq32.cfg was kept."
+    fi
+    systemctl daemon-reload
+  fi
+else
+  echo "Dire Wolf and LinBPQ were left in place."
+fi
+
 if [ "$PURGE" -eq 1 ]; then
   rm -rf /etc/packetbeam /var/lib/packetbeam
   echo "Removed /etc/packetbeam and /var/lib/packetbeam."
@@ -54,4 +86,4 @@ else
   echo "Kept /etc/packetbeam and /var/lib/packetbeam (re-run with --purge to delete them)."
 fi
 
-echo "PacketBeam has been removed. Dire Wolf and other services were not changed."
+echo "PacketBeam has been removed."

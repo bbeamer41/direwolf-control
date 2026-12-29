@@ -8,23 +8,18 @@ New to packet radio? Start with **[Getting started](docs/getting-started.md)**.
 
 ## Quickstart
 
-You need a Linux computer with Dire Wolf installed. If you already use Dire Wolf, run only the last three commands to install the dashboard.
-
-On a new Ubuntu installation:
+On Ubuntu, Debian, or Raspberry Pi OS:
 
 ~~~bash
-sudo apt-get install direwolf alsa-utils lsof git
-sudo systemctl disable --now direwolf.service
-
-# Create a starter configuration only if none exists
-if [ ! -e /etc/direwolf.conf ]; then
-  zcat /usr/share/doc/direwolf/conf/direwolf.conf.gz | sudo tee /etc/direwolf.conf >/dev/null
-fi
-
+sudo apt-get install git
 git clone https://github.com/bbeamer41/packetbeam.git
 cd packetbeam
 sudo ./install.sh
 ~~~
+
+The installer installs PacketBeam, and it also installs Dire Wolf and LinBPQ if they are missing. Dire Wolf and LinBPQ installed this way are left stopped and disabled. The installer does not create `/etc/direwolf.conf` or `bpq32.cfg`; the setup wizard prepares those. Software that is already installed is left as it is, including a running Dire Wolf.
+
+Use `--no-direwolf` or `--no-linbpq` to skip either one. Use `--port N` to choose the dashboard port.
 
 Then:
 

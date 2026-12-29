@@ -34,13 +34,45 @@ UNIT_DIR="${PREFIX}/etc/systemd/system"
 SUDOERS_DIR="${PREFIX}/etc/sudoers.d"
 
 PORT_ARG=""
+NO_DIREWOLF=0
+NO_LINBPQ=0
+UPGRADE_LINBPQ=0
+LINBPQ_SHA256=""
 usage() {
   echo "Usage: sudo ./install.sh [--port N]"
   echo "  --port N   Listen on TCP port N (1-65535). On upgrade, the saved port is kept unless --port is given."
+  echo "  --no-direwolf       Do not install Dire Wolf."
+  echo "  --no-linbpq         Do not install LinBPQ."
+  echo "  --upgrade-linbpq    Replace an existing LinBPQ binary with the pinned download."
+  echo "  --linbpq-sha256 H   Expected SHA-256 of the LinBPQ download, for an architecture without a pin."
 }
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --no-direwolf)
+      NO_DIREWOLF=1
+      shift
+      ;;
+    --no-linbpq)
+      NO_LINBPQ=1
+      shift
+      ;;
+    --upgrade-linbpq)
+      UPGRADE_LINBPQ=1
+      shift
+      ;;
+    --linbpq-sha256)
+      if [ "$#" -lt 2 ]; then
+        echo "--linbpq-sha256 needs a SHA-256 value." >&2
+        exit 2
+      fi
+      LINBPQ_SHA256="$2"
+      shift 2
+      ;;
+    --linbpq-sha256=*)
+      LINBPQ_SHA256="${1#--linbpq-sha256=}"
+      shift
+      ;;
     --port)
       if [ "$#" -lt 2 ]; then
         echo "--port needs a port number." >&2
@@ -64,6 +96,12 @@ while [ "$#" -gt 0 ]; do
       ;;
   esac
 done
+
+if [ -n "$LINBPQ_SHA256" ] && ! printf '%s' "$LINBPQ_SHA256" | grep -Eq '^[0-9a-fA-F]{64}$'; then
+  echo "--linbpq-sha256 must be 64 hexadecimal characters." >&2
+  exit 2
+fi
+LINBPQ_SHA256="$(printf '%s' "$LINBPQ_SHA256" | tr 'A-F' 'a-f')"
 
 valid_port() {
   case "$1" in
@@ -285,10 +323,248 @@ if [ -e "$OLD_ETC" ] || [ -e "$OLD_STATE" ]; then
   echo "Old settings or state are still present under the direwolf-control paths and were left untouched." >&2
 fi
 
+
+# ---------------------------------------------------------------------------
+# Dire Wolf and LinBPQ.
+#
+# Both are installed only when missing, and a fresh install leaves them stopped
+# and disabled. Software that is already installed is left exactly as it is,
+# including a running Dire Wolf. No configuration file is created here.
+# ---------------------------------------------------------------------------
+
+DW_STATE="not checked"
+BPQ_STATE="not checked"
+RADIO_MARKER="${STATE}/radio-software-installed-by-packetbeam"
+
+record_radio_install() {
+  # Remember which radio software this installer installed, for the uninstaller.
+  touch "$RADIO_MARKER"
+  grep -qx "$1" "$RADIO_MARKER" || echo "$1" >> "$RADIO_MARKER"
+  chmod 0640 "$RADIO_MARKER"
+}
+
+unit_active() { systemctl is-active --quiet "$1"; }
+unit_enabled_state() { systemctl is-enabled "$1" 2>/dev/null || true; }
+
+describe_unit() {
+  local unit="$1" active enabled
+  if unit_active "$unit"; then active="running"; else active="stopped"; fi
+  enabled="$(unit_enabled_state "$unit")"
+  echo "$active, ${enabled:-not enabled}"
+}
+
+install_direwolf() {
+  local unit="${PREFIX}/etc/systemd/system/direwolf.service"
+  local packaged="${PREFIX}/usr/lib/systemd/system/direwolf.service"
+  local packaged_alt="${PREFIX}/lib/systemd/system/direwolf.service"
+  if [ "$NO_DIREWOLF" -eq 1 ]; then
+    DW_STATE="skipped (--no-direwolf)"
+    return 0
+  fi
+  if command -v direwolf >/dev/null 2>&1 || [ -x "${PREFIX}/usr/bin/direwolf" ]; then
+    DW_STATE="already present, untouched ($(describe_unit direwolf.service))"
+    return 0
+  fi
+  if ! command -v apt-get >/dev/null 2>&1; then
+    DW_STATE="not installed: apt-get was not found. Install Dire Wolf yourself."
+    return 0
+  fi
+
+  # Prevent package scripts from starting services while apt installs Dire Wolf.
+  local policy="${PREFIX}/usr/sbin/policy-rc.d"
+  local policy_created=0
+  if [ ! -e "$policy" ]; then
+    mkdir -p "$(dirname "$policy")"
+    printf '#!/bin/sh\nexit 101\n' > "$policy"
+    chmod 0755 "$policy"
+    policy_created=1
+  fi
+  echo "Installing Dire Wolf with apt..."
+  local apt_rc=0
+  DEBIAN_FRONTEND=noninteractive apt-get install -y direwolf alsa-utils lsof || apt_rc=$?
+  if [ "$apt_rc" -ne 0 ]; then
+    apt_rc=0
+    DEBIAN_FRONTEND=noninteractive apt-get update || true
+    DEBIAN_FRONTEND=noninteractive apt-get install -y direwolf alsa-utils lsof || apt_rc=$?
+  fi
+  if [ "$policy_created" -eq 1 ]; then rm -f "$policy"; fi
+  if ! command -v direwolf >/dev/null 2>&1 && [ ! -x "${PREFIX}/usr/bin/direwolf" ]; then
+    DW_STATE="not installed: apt-get could not install the direwolf package."
+    return 0
+  fi
+  record_radio_install direwolf
+
+  if [ ! -e "$unit" ] && [ ! -e "$packaged" ] && [ ! -e "$packaged_alt" ]; then
+    if ! id direwolf >/dev/null 2>&1; then
+      useradd --system --home-dir /var/lib/direwolf --shell /usr/sbin/nologin direwolf || true
+    fi
+    install -d -m 0755 "$UNIT_DIR"
+    install -m 0644 "$ROOT/deploy/direwolf.service" "$unit"
+    systemctl daemon-reload
+  fi
+  # Fresh install by this installer: make sure it is stopped and does not start at boot.
+  systemctl stop direwolf.service >/dev/null 2>&1 || true
+  systemctl disable direwolf.service >/dev/null 2>&1 || true
+  DW_STATE="installed, $(describe_unit direwolf.service)"
+  if [ -e "${PREFIX}/etc/direwolf.conf" ]; then
+    DW_STATE="$DW_STATE; /etc/direwolf.conf already exists and was left unchanged"
+  else
+    DW_STATE="$DW_STATE; no /etc/direwolf.conf yet (the setup wizard creates it)"
+  fi
+}
+
+linbpq_download_name() {
+  case "$(uname -m)" in
+    x86_64|amd64) echo linbpq64 ;;
+    i386|i486|i586|i686) echo linbpq ;;
+    aarch64|arm64) echo pilinbpq64 ;;
+    armv6l|armv7l|armv7hl|armhf) echo pilinbpq ;;
+    *) echo "" ;;
+  esac
+}
+
+linbpq_pinned_sha256() {
+  # LinBPQ 6.0.26.1 from the official download page, checked on 2026-12-29.
+  case "$1" in
+    linbpq64) echo 2f4f9326d84ea4cdae6ae8594baa071af83a2767b293cccc56d362061eb0dd08 ;;
+    linbpq) echo 6b5be6ffc5c0c1304d3e4175958ce2c78967ac4e8463474ce29744dc8aee748d ;;
+    pilinbpq64) echo 7906a8d42f47d62461f9818699f7d67142aae91c8c5198b487f4d78a00c24200 ;;
+    pilinbpq) echo 1d33268a006eccbc6d993d0156e6322a271e3a0299992abff3faa7a9ee3924ea ;;
+    *) echo "" ;;
+  esac
+}
+
+download_checked() {
+  local url="$1" dest="$2" want="$3" got
+  if ! curl -fsSL --retry 2 -o "$dest" "$url"; then
+    echo "Could not download $url" >&2
+    return 1
+  fi
+  got="$(sha256sum "$dest" | awk '{print $1}')"
+  if [ "$got" != "$want" ]; then
+    echo "Checksum mismatch for $url" >&2
+    echo "  expected $want" >&2
+    echo "  got      $got" >&2
+    return 1
+  fi
+}
+
+install_linbpq() {
+  local dir="${PREFIX}/opt/linbpq"
+  local unit="${PREFIX}/etc/systemd/system/linbpq.service"
+  local binary="$dir/linbpq"
+  if [ "$NO_LINBPQ" -eq 1 ]; then
+    BPQ_STATE="skipped (--no-linbpq)"
+    return 0
+  fi
+  local present=0
+  if [ -e "$binary" ] || [ -L "$binary" ]; then present=1; fi
+  if [ "$present" -eq 1 ] && [ "$UPGRADE_LINBPQ" -eq 0 ]; then
+    BPQ_STATE="already present, untouched ($(describe_unit linbpq.service))"
+    return 0
+  fi
+  if [ -L "$dir" ]; then
+    BPQ_STATE="not installed: $dir is a symbolic link."
+    return 0
+  fi
+
+  local name sha base="https://www.cantab.net/users/john.wiseman/Downloads"
+  name="$(linbpq_download_name)"
+  if [ -n "$LINBPQ_SHA256" ]; then
+    sha="$LINBPQ_SHA256"
+    if [ -z "$name" ]; then
+      BPQ_STATE="not installed: unknown architecture $(uname -m)."
+      return 0
+    fi
+  else
+    sha="$(linbpq_pinned_sha256 "$name")"
+  fi
+  if [ -z "$name" ] || [ -z "$sha" ]; then
+    BPQ_STATE="not installed: no pinned LinBPQ checksum for architecture $(uname -m). Re-run with --linbpq-sha256 HASH after checking the download yourself."
+    return 0
+  fi
+  if ! command -v curl >/dev/null 2>&1 || ! command -v unzip >/dev/null 2>&1; then
+    if command -v apt-get >/dev/null 2>&1; then
+      DEBIAN_FRONTEND=noninteractive apt-get install -y curl unzip >/dev/null 2>&1 || true
+    fi
+  fi
+  if ! command -v curl >/dev/null 2>&1 || ! command -v unzip >/dev/null 2>&1; then
+    BPQ_STATE="not installed: curl and unzip are required."
+    return 0
+  fi
+
+  local tmp
+  tmp="$(mktemp -d)"
+  echo "Downloading LinBPQ ($name)..."
+  if ! download_checked "$base/$name" "$tmp/linbpq" "$sha"; then
+    rm -rf "$tmp"
+    BPQ_STATE="not installed: the LinBPQ download failed or did not match its checksum."
+    return 0
+  fi
+  local html_sha="${PACKETBEAM_HTML_SHA256:-773f997fe3255098aed7518d53d94f62a1a7354e7485dbf25bcfb36982224e2b}"
+  local have_html=0
+  if [ -d "$dir/HTML" ] && [ -n "$(ls -A "$dir/HTML" 2>/dev/null)" ]; then have_html=1; fi
+  if [ "$have_html" -eq 0 ]; then
+    if download_checked "$base/HTMLPages.zip" "$tmp/HTMLPages.zip" "$html_sha"; then
+      mkdir -p "$tmp/HTML"
+      unzip -q -o "$tmp/HTMLPages.zip" -d "$tmp/HTML" || echo "Could not unpack the LinBPQ web pages."
+    else
+      echo "The LinBPQ web pages were not installed. LinBPQ itself can still run."
+    fi
+  fi
+
+  if [ "$present" -eq 1 ] && unit_active linbpq.service; then
+    rm -rf "$tmp"
+    BPQ_STATE="not upgraded: LinBPQ is running. Stop it first, then run the installer with --upgrade-linbpq."
+    return 0
+  fi
+
+  if ! id linbpq >/dev/null 2>&1; then
+    useradd --system --home-dir /opt/linbpq --no-create-home --shell /usr/sbin/nologin linbpq
+  fi
+  install -d -m 0751 "$dir"
+  if [ "$present" -eq 1 ]; then
+    cp -p "$binary" "$dir/linbpq.previous"
+  fi
+  install -m 0755 "$tmp/linbpq" "$binary"
+  if [ -d "$tmp/HTML" ] && [ "$have_html" -eq 0 ]; then
+    install -d -m 0755 "$dir/HTML"
+    cp -a "$tmp/HTML/." "$dir/HTML/"
+  fi
+  rm -rf "$tmp"
+  if id linbpq >/dev/null 2>&1; then
+    chown -R linbpq:linbpq "$dir"
+  fi
+  chmod 0751 "$dir"
+
+  if [ ! -e "$unit" ]; then
+    install -d -m 0755 "$UNIT_DIR"
+    install -m 0644 "$ROOT/deploy/linbpq.service" "$unit"
+  fi
+  systemctl daemon-reload
+  if [ "$present" -eq 1 ]; then
+    systemctl stop linbpq.service >/dev/null 2>&1 || true
+    BPQ_STATE="upgraded, $(describe_unit linbpq.service); previous binary kept as linbpq.previous"
+  else
+    systemctl stop linbpq.service >/dev/null 2>&1 || true
+    systemctl disable linbpq.service >/dev/null 2>&1 || true
+    record_radio_install linbpq
+    BPQ_STATE="installed, $(describe_unit linbpq.service); no bpq32.cfg created (the BBS wizard step prepares one)"
+  fi
+}
+
 systemctl daemon-reload
 systemctl enable packetbeam.service
 systemctl restart packetbeam.service
 systemctl --no-pager --full status packetbeam.service || true
+
+if [ -n "$PREFIX" ] && [ "${PACKETBEAM_TEST_RADIO:-}" != "1" ]; then
+  DW_STATE="skipped (test prefix)"
+  BPQ_STATE="skipped (test prefix)"
+else
+  install_direwolf
+  install_linbpq
+fi
 
 echo
 echo "PacketBeam is installed."
@@ -307,3 +583,8 @@ else
 fi
 echo "Change it later with: sudo packetbeam set-password"
 echo "This installer did not start Dire Wolf."
+echo
+echo "Summary:"
+echo "  PacketBeam: installed, dashboard service restarted"
+echo "  Dire Wolf:  $DW_STATE"
+echo "  LinBPQ:     $BPQ_STATE"

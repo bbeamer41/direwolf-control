@@ -196,7 +196,7 @@ class FrontendSetupTests(unittest.TestCase):
         self.assertIn('id="conf-starter"', html)
         js = (ROOT / "packetbeam/static/app.js").read_text()
         self.assertIn("sudo apt install direwolf", js)
-        self.assertIn("will not install or start Dire Wolf automatically", js)
+        self.assertIn("will not start Dire Wolf automatically", js)
 
     @unittest.skipUnless(shutil.which("node"), "node is not installed")
     def test_javascript_syntax(self):

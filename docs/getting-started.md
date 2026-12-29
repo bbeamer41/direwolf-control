@@ -36,6 +36,10 @@ Unknown words are also listed in the [glossary](glossary.md).
 
 For the first setup, leave the cable between the Digirig and the radio unplugged. You can still install everything and check that the computer sees the Digirig.
 
+## One-command install
+
+`sudo ./install.sh` installs PacketBeam and, if they are missing, Dire Wolf and LinBPQ. See the [README quickstart](../README.md#quickstart). The sections below describe installing Dire Wolf yourself, which is still fine.
+
 ## Install Dire Wolf
 
 If Dire Wolf is already installed, skip to the configuration step.
@@ -83,7 +87,7 @@ Use `which direwolf` to check the program path. Then run `sudo systemctl daemon-
 
 ## If Dire Wolf is not installed yet
 
-You can install and open PacketBeam before Dire Wolf is installed. The dashboard then shows **Dire Wolf isn't installed on this machine**, with the install command `sudo apt install direwolf`. PacketBeam does not install or start Dire Wolf for you.
+You can install and open PacketBeam before Dire Wolf is installed. The dashboard then shows **Dire Wolf isn't installed on this machine**. Running `sudo ./install.sh` again installs Dire Wolf, or you can run `sudo apt install direwolf`. PacketBeam does not start Dire Wolf for you.
 
 You can still use the setup wizard to create and save `/etc/direwolf.conf`. Saving that file finishes setup. Install Dire Wolf before you try to start it.
 

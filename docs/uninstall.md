@@ -52,6 +52,16 @@ Remove this user only if you no longer use it, including for SSH administration:
 sudo userdel --remove direwolfctl
 ~~~
 
+## Dire Wolf and LinBPQ installed by PacketBeam
+
+By default, uninstalling PacketBeam leaves Dire Wolf and LinBPQ installed. To remove the Dire Wolf and LinBPQ that the PacketBeam installer installed, run:
+
+~~~bash
+sudo ./scripts/uninstall.sh --purge-radio-software
+~~~
+
+This removes only software recorded as installed by the PacketBeam installer. It keeps `/etc/direwolf.conf` and `/opt/linbpq/bpq32.cfg`. Dire Wolf or LinBPQ that was already present before PacketBeam is not removed.
+
 ## Dire Wolf
 
 Your Dire Wolf configuration remains at `/etc/direwolf.conf`. Dire Wolf continues to run or remain stopped as it was.

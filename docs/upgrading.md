@@ -106,3 +106,7 @@ If you installed Dire Wolf from source, follow the build instructions in the [Di
 ---
 
 [Back to README and contents](../README.md#documentation) · [Glossary](glossary.md)
+
+## Dire Wolf and LinBPQ during an upgrade
+
+Running `sudo ./install.sh` again installs Dire Wolf or LinBPQ only if it is missing. If Dire Wolf is already installed, the installer does not stop, disable, or upgrade it, even if it is running. If LinBPQ is already installed, its binary and `bpq32.cfg` are left alone unless you pass `--upgrade-linbpq`. That option refuses to replace the binary while LinBPQ is running, and it keeps the previous binary as `linbpq.previous`.

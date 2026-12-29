@@ -130,10 +130,10 @@ Open **Health check**. Then read [Using the dashboard](using-the-dashboard.md).
 
 ## If Dire Wolf is not installed
 
-The Status, Configuration, and Health check pages say **Dire Wolf isn't installed on this machine** and show how to install it on Ubuntu or Debian:
+The Status, Configuration, and Health check pages say **Dire Wolf isn't installed on this machine**. The PacketBeam installer normally installs Dire Wolf. You can also install it on Ubuntu or Debian with:
 
 ```bash
 sudo apt install direwolf
 ```
 
-PacketBeam does not install or start Dire Wolf automatically. You can still finish the wizard and save a configuration before installing Dire Wolf.
+PacketBeam does not start Dire Wolf automatically. You can still finish the wizard and save a configuration before installing Dire Wolf.

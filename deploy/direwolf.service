@@ -1,0 +1,12 @@
+[Unit]
+Description=Dire Wolf software TNC
+Documentation=man:direwolf
+AssertPathExists=/etc/direwolf.conf
+
+[Service]
+User=direwolf
+SupplementaryGroups=audio
+ExecStart=/usr/bin/direwolf -c /etc/direwolf.conf -t 0
+
+[Install]
+WantedBy=multi-user.target
