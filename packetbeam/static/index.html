@@ -49,8 +49,47 @@
     <div id="banner" class="banner hidden"></div>
 
     <section id="view-status" class="view">
-      <div class="card">
-        <h2>Dire Wolf</h2>
+      <div class="card" id="engine-card">
+        <h2>Packet engine</h2>
+        <p class="muted">Choose how this machine talks to the radio. Existing Dire Wolf setups keep using Dire Wolf unless you switch. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/hardware-builtin-tnc.md" target="_blank" rel="noopener noreferrer">Built-in TNC guide</a></p>
+        <label for="eng-mode">Packet engine</label>
+        <select id="eng-mode">
+          <option value="direwolf">Dire Wolf (sound card such as a Digirig)</option>
+          <option value="serial_tnc">Radio's built-in TNC (KISS over serial)</option>
+          <option value="none">None / monitor only</option>
+        </select>
+        <div id="eng-serial-fields" class="hidden">
+          <div class="grid mt-07">
+            <div>
+              <label for="eng-preset">Radio model preset</label>
+              <select id="eng-preset"></select>
+            </div>
+            <div>
+              <label for="eng-device">Serial device</label>
+              <select id="eng-device"></select>
+              <p class="help">Listed from /dev/serial/by-id and /dev/ttyUSB* without opening any port.</p>
+            </div>
+            <div>
+              <label for="eng-baud">Serial baud rate</label>
+              <select id="eng-baud"></select>
+            </div>
+          </div>
+          <p id="eng-kiss-notes" class="ai-notice mt-07"></p>
+          <p id="eng-port-warning" class="ai-notice"></p>
+          <label class="mt-07"><input id="eng-kiss-helper-toggle" type="checkbox" class="check-inline"> Show manual "Enter KISS mode" helper button (off by default; never runs automatically)</label>
+          <div id="eng-enter-kiss-row" class="row mt-07 hidden">
+            <button type="button" class="secondary" id="eng-enter-kiss">Enter KISS mode (send KISS ON / RESTART)</button>
+          </div>
+          <p id="eng-kiss-result" class="help"></p>
+        </div>
+        <div class="row mt-08">
+          <button type="button" id="eng-save">Save packet engine</button>
+        </div>
+        <p id="eng-result" class="help" role="status"></p>
+      </div>
+      <div class="card" id="dw-status-card">
+        <h2 id="dw-status-heading">Dire Wolf</h2>
+        <div class="banner dw-engine-notice hidden" role="status"></div>
         <p id="status-summary" class="muted"></p>
         <div class="banner dw-missing hidden" role="status"></div>
         <div class="grid" id="status-grid"></div>
@@ -83,6 +122,7 @@
       <div class="card">
         <h2>direwolf.conf</h2>
         <p class="muted" id="conf-path"></p>
+        <div class="banner dw-engine-notice hidden" role="status"></div>
         <div class="banner dw-missing hidden" role="status"></div>
         <p class="help">Saving keeps a timestamped backup and does not restart Dire Wolf. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/configuration.md" target="_blank" rel="noopener noreferrer">Configuration guide</a> <a href="https://github.com/wb2osz/direwolf/blob/master/doc/User-Guide.pdf" target="_blank" rel="noreferrer">Dire Wolf User Guide</a></p>
         <textarea id="conf-text" spellcheck="false"></textarea>
@@ -103,6 +143,7 @@
     <section id="view-audio" class="view hidden">
       <div class="card">
         <h2>Audio and PTT</h2>
+        <div class="banner dw-engine-notice hidden" role="status"></div>
         <p id="digirig-note" class="muted"></p>
         <div class="grid">
           <div><label for="adevice">Receive/transmit audio device (ADEVICE)</label><select id="adevice"></select><p class="help">ADEVICE names the sound card. The Digirig is the C-Media USB audio device, not the computer's built-in card. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/hardware-digirig.md#sound-card" target="_blank" rel="noopener noreferrer">Learn more</a></p></div>
@@ -118,14 +159,15 @@
       </div>
     </section>
 
-    <section id="view-beacon" class="view hidden"><div class="card"><h2>Beacon</h2><p class="help"><a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/beacons-digipeater-igate.md#beacons" target="_blank" rel="noopener noreferrer">Read about beacons</a></p><div id="beacon-body"></div></div></section>
-    <section id="view-digi" class="view hidden"><div class="card"><h2>Digipeater</h2><p class="help"><a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/beacons-digipeater-igate.md#digipeaters" target="_blank" rel="noopener noreferrer">Read about digipeaters</a></p><div id="digi-body"></div></div></section>
-    <section id="view-igate" class="view hidden"><div class="card"><h2>iGate</h2><p class="help"><a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/beacons-digipeater-igate.md#igates" target="_blank" rel="noopener noreferrer">Read about iGates</a></p><div id="igate-body"></div></div></section>
+    <section id="view-beacon" class="view hidden"><div class="card"><h2>Beacon</h2><div class="banner dw-engine-notice hidden" role="status"></div><p class="help"><a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/beacons-digipeater-igate.md#beacons" target="_blank" rel="noopener noreferrer">Read about beacons</a></p><div id="beacon-body"></div></div></section>
+    <section id="view-digi" class="view hidden"><div class="card"><h2>Digipeater</h2><div class="banner dw-engine-notice hidden" role="status"></div><p class="help"><a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/beacons-digipeater-igate.md#digipeaters" target="_blank" rel="noopener noreferrer">Read about digipeaters</a></p><div id="digi-body"></div></div></section>
+    <section id="view-igate" class="view hidden"><div class="card"><h2>iGate</h2><div class="banner dw-engine-notice hidden" role="status"></div><p class="help"><a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/beacons-digipeater-igate.md#igates" target="_blank" rel="noopener noreferrer">Read about iGates</a></p><div id="igate-body"></div></div></section>
 
     <section id="view-send" class="view hidden">
       <div class="card">
         <h2>Send a message or packet</h2>
-        <p class="banner">This transmits on the air through Dire Wolf. It stays disabled while Dire Wolf is stopped. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/using-the-dashboard.md#send" target="_blank" rel="noopener noreferrer">How sending works</a></p>
+        <div class="banner dw-engine-notice hidden" role="status"></div>
+        <p class="banner" id="send-banner">This transmits on the air through Dire Wolf. It stays disabled while Dire Wolf is stopped. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/using-the-dashboard.md#send" target="_blank" rel="noopener noreferrer">How sending works</a></p>
         <label for="send-kind">What to send</label>
         <select id="send-kind"><option value="message">APRS message</option><option value="packet">Raw packet (TNC2)</option></select>
         <div id="send-message">
@@ -463,7 +505,8 @@
     <section id="view-logs" class="view hidden">
       <div class="card">
         <h2>Live decoded packets and logs</h2>
-        <p class="muted">Lines come from the Dire Wolf journal. Decoded packets are highlighted. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/using-the-dashboard.md#live-logs" target="_blank" rel="noopener noreferrer">How to read these lines</a></p>
+        <div class="banner dw-engine-notice hidden" role="status"></div>
+        <p class="muted" id="logs-subtitle">Lines come from the Dire Wolf journal. Decoded packets are highlighted. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/using-the-dashboard.md#live-logs" target="_blank" rel="noopener noreferrer">How to read these lines</a></p>
         <div id="log" class="log"></div>
       </div>
     </section>

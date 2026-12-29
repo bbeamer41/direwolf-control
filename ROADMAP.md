@@ -23,14 +23,22 @@ Each milestone ships as its own GitHub release, with docs updated in the same re
 - **v0.4.5**: polish pass over the BBS tools, password flow, installer, and uninstall script.
 - **v0.4.6**: fix password and configuration saves under systemd protection.
 - **v0.4.7**: first-run setup wizard fixes, a starter configuration when none exists, and a notice when Dire Wolf is not installed.
+- **v0.4.8–v0.4.14**: installer installs Dire Wolf and LinBPQ (stopped and disabled), clearer errors everywhere, backup preview fix and permission self-test, multiple OpenAI-compatible AI connections (OpenAI, Grok, OpenRouter, custom), and Dire Wolf audio/PTT preflight checks.
+- **v0.4.15**: per-machine Packet engine setting (Dire Wolf, Radio's built-in KISS TNC over serial, or None / monitor only), LinBPQ serial KISS port generation and validation, and built-in TNC guide.
 
-## v0.5: AI on the BBS
+## v0.5.0: Hamlib support
+
+- PTT over CAT via Dire Wolf's `PTT RIG` directive.
+- `rigctld` integration for live frequency display and frequency setting from the dashboard.
+- Starting with the Kenwood TM-D700 + Digirig setup, where the Digirig handles audio and PTT and the DTech USB-serial adapter handles CAT control.
+
+## v0.6: AI on the BBS
 
 - An AI command on the node (for example `AI`) that connected users can talk to for short answers.
 - Better short-answer tuning so replies end on a full sentence.
 - The APRS responder and the BBS AI share one set of safety rules and logs.
 
-## v0.6: MCP server for AI agents
+## v0.7: MCP server for AI agents
 
 - Read tools for status, health, devices, masked config, logs, and BBS state, plus validate and diff.
 - Propose-only write tools: config saves, starts, stops, restarts, and anything that transmits become pending requests the operator approves on the dashboard.

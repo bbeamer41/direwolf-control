@@ -107,3 +107,6 @@ td.result-skipped { color: var(--muted); }
 .ai-connection h3, .ai-connection h4 { margin: 0 0 .4rem; }
 .ai-connection p { margin: .35rem 0; }
 .ai-notice { border: 1px solid var(--warn); border-radius: 10px; padding: .65rem .8rem; color: var(--warn); margin: .7rem 0; }
+
+nav button.nav-dim { opacity: 0.55; }
+nav button.nav-dim.active, nav button.nav-dim:hover { opacity: 1; }

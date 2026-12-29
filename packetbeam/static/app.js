@@ -160,30 +160,141 @@ async function boot() {
   if (!session.setup_complete) openWizard();
 }
 
+function currentEngineMode() {
+  return (state.engine && state.engine.mode) || (state.status && state.status.engine && state.status.engine.mode) || "direwolf";
+}
+
+function populateEngineForm(eng) {
+  if (!eng || !$("eng-mode")) return;
+  state.engine = eng;
+  $("eng-mode").value = eng.mode || "direwolf";
+  const presets = eng.presets || {};
+  $("eng-preset").innerHTML = Object.keys(presets).map((k) =>
+    '<option value="' + escapeHtml(k) + '">' + escapeHtml(presets[k].name) + "</option>"
+  ).join("");
+  $("eng-preset").value = eng.radio_model || "tm_d700";
+
+  const bauds = eng.baud_rates || [1200, 4800, 9600, 19200, 38400, 57600];
+  $("eng-baud").innerHTML = bauds.map((b) => '<option value="' + b + '">' + b + " baud</option>").join("");
+  $("eng-baud").value = String(eng.baud || 9600);
+
+  const devs = eng.serial_devices || [];
+  let devOpts = '<option value="">Choose a serial device…</option>';
+  const seen = new Set();
+  devs.forEach((d) => {
+    seen.add(d.path);
+    const label = d.path + (d.label && d.label !== d.path ? " (" + d.label + ")" : "");
+    devOpts += '<option value="' + escapeHtml(d.path) + '">' + escapeHtml(label) + "</option>";
+  });
+  if (eng.serial_device && !seen.has(eng.serial_device)) {
+    devOpts += '<option value="' + escapeHtml(eng.serial_device) + '">' + escapeHtml(eng.serial_device) + " (not currently connected)</option>";
+  }
+  $("eng-device").innerHTML = devOpts;
+  $("eng-device").value = eng.serial_device || "";
+
+  $("eng-kiss-helper-toggle").checked = !!eng.kiss_helper_enabled;
+  updateEngineFormVisibility();
+}
+
+function updateEngineFormVisibility() {
+  if (!$("eng-mode")) return;
+  const eng = state.engine || {};
+  const mode = $("eng-mode").value;
+  $("eng-serial-fields").classList.toggle("hidden", mode !== "serial_tnc");
+  const presets = eng.presets || {};
+  const p = presets[$("eng-preset").value] || presets.generic || {};
+  if ($("eng-kiss-notes")) {
+    $("eng-kiss-notes").textContent = (p.kiss_notes ? p.kiss_notes + " " : "") + (eng.kenwood_kiss_warning || "");
+  }
+  if ($("eng-port-warning")) {
+    $("eng-port-warning").textContent = eng.port_sharing_warning || "";
+  }
+  const helperOn = $("eng-kiss-helper-toggle").checked && !!p.needs_terminal_kiss;
+  $("eng-enter-kiss-row").classList.toggle("hidden", !helperOn);
+}
+
+function applyEngineUi(eng) {
+  const mode = (eng && eng.mode) || "direwolf";
+  const isDw = mode === "direwolf";
+  const dimViews = new Set(["config", "audio", "beacon", "digi", "igate"]);
+  document.querySelectorAll("#nav button[data-view]").forEach((btn) => {
+    btn.classList.toggle("nav-dim", !isDw && dimViews.has(btn.dataset.view));
+  });
+  const notice = mode === "serial_tnc"
+    ? "This machine is using the radio's built-in TNC (KISS over serial), so Dire Wolf is not required or started. LinBPQ owns the serial port directly. Dire Wolf settings remain viewable below if you ever switch back."
+    : mode === "none"
+      ? "Packet engine is set to None / monitor only. Dire Wolf is not used and packet transmission is disabled."
+      : "";
+  document.querySelectorAll(".dw-engine-notice").forEach((el) => {
+    el.textContent = notice;
+    el.classList.toggle("hidden", isDw);
+  });
+  if ($("dw-status-heading")) {
+    $("dw-status-heading").textContent = mode === "serial_tnc" ? "Radio TNC / Dire Wolf" : "Dire Wolf";
+  }
+  if ($("logs-subtitle")) {
+    $("logs-subtitle").textContent = mode === "serial_tnc"
+      ? "Lines come from the LinBPQ journal in Radio's built-in TNC mode."
+      : "Lines come from the Dire Wolf journal. Decoded packets are highlighted.";
+  }
+}
+
 async function refreshStatus() {
   const data = await api("/api/status");
   if (data.login_required) return;
   state.status = data;
+  if (data.engine) {
+    populateEngineForm(data.engine);
+    applyEngineUi(data.engine);
+  }
+  const mode = currentEngineMode();
   $("hostline").textContent = data.hostname || "This machine";
   $("status-summary").textContent = data.summary || "";
-  const items = [
-    ["Installed", data.installed ? "Yes" : "Dire Wolf isn't installed"],
-    ["Version", data.version || "—"],
-    ["Running", data.running ? "Running" : (data.active_state || "stopped")],
-    ["Starts at boot", data.enabled || "—"],
-    ["Configuration", data.conf_exists ? data.conf_path : "No configuration file"],
-  ];
+  let items;
+  if (mode === "serial_tnc") {
+    const eng = data.engine || {};
+    const preset = (eng.presets && eng.presets[eng.radio_model]) || {};
+    items = [
+      ["Packet engine", "Radio's built-in TNC"],
+      ["Radio preset", preset.name || eng.radio_model || "—"],
+      ["Serial device", eng.serial_device || "Not selected"],
+      ["Baud rate", (eng.baud || 9600) + " baud"],
+      ["Device status", eng.serial_device ? (eng.device_present ? "Present" : "Not connected") : "Select a device"],
+      ["Dire Wolf", data.running ? "Running (not required)" : "Not used"],
+    ];
+  } else if (mode === "none") {
+    items = [
+      ["Packet engine", "None / monitor only"],
+      ["Dire Wolf", data.running ? "Running (not required)" : "Not used"],
+      ["Transmission", "Disabled"],
+    ];
+  } else {
+    items = [
+      ["Installed", data.installed ? "Yes" : "Dire Wolf isn't installed"],
+      ["Version", data.version || "—"],
+      ["Running", data.running ? "Running" : (data.active_state || "stopped")],
+      ["Starts at boot", data.enabled || "—"],
+      ["Configuration", data.conf_exists ? data.conf_path : "No configuration file"],
+    ];
+  }
   $("status-grid").innerHTML = items.map(([k, v]) => '<div class="stat"><span class="muted">' + escapeHtml(k) + "</span><b>" + escapeHtml(v) + "</b></div>").join("");
-  $("send-go").disabled = !data.running || !$("send-auth").checked;
+  $("send-go").disabled = mode !== "direwolf" || !data.running || !$("send-auth").checked;
   refreshLinbpq();
-  document.querySelectorAll("[data-action]").forEach((btn) => { btn.disabled = !data.installed; });
+  document.querySelectorAll("[data-action]").forEach((btn) => {
+    if (mode !== "direwolf") {
+      // Allow Stop only if Dire Wolf happens to still be running; disable Start/Restart.
+      btn.disabled = !(btn.dataset.action === "stop" && data.running);
+    } else {
+      btn.disabled = !data.installed;
+    }
+  });
   updateInstallNotices();
 }
 
 const INSTALL_NOTICE = "Dire Wolf isn't installed on this machine. The PacketBeam installer normally installs it, stopped and disabled: sudo ./install.sh. You can also run: sudo apt install direwolf. PacketBeam will not start Dire Wolf automatically. You can still use the setup wizard to create and save a configuration.";
 
 function updateInstallNotices() {
-  const missing = !!(state.status && state.status.installed === false);
+  const missing = !!(state.status && state.status.installed === false && currentEngineMode() === "direwolf");
   document.querySelectorAll(".dw-missing").forEach((el) => {
     el.textContent = INSTALL_NOTICE;
     el.classList.toggle("hidden", !missing);
@@ -408,11 +519,32 @@ function showView(name) {
 
 // The password is changed on its own screen at first sign-in, and later with
 // Change password, so the wizard has no password step.
-const wizardSteps = ["Callsign", "Audio", "PTT", "BBS station", "Review"];
-const wizIndex = { callsign: 0, audio: 1, ptt: 2, bbs: 3, review: 4 };
+const WIZ_LABELS = {
+  callsign: "Callsign",
+  engine: "Packet engine",
+  audio: "Audio",
+  ptt: "PTT",
+  serial_tnc: "Serial TNC",
+  bbs: "BBS station",
+  review: "Review",
+};
+function wizardStepsFor(mode) {
+  if (mode === "serial_tnc") return ["callsign", "engine", "serial_tnc", "bbs", "review"];
+  if (mode === "none") return ["callsign", "engine", "review"];
+  return ["callsign", "engine", "audio", "ptt", "bbs", "review"];
+}
+function wizardStepKey() {
+  const steps = wizardStepsFor(state.wizEngine || "direwolf");
+  return steps[state.wizard] || "review";
+}
 function openWizard() {
   state.wizard = 0;
   state.wizContent = "";
+  const eng = state.engine || (state.status && state.status.engine) || {};
+  state.wizEngine = eng.mode || "direwolf";
+  state.wizSerialDev = eng.serial_device || "";
+  state.wizSerialBaud = String(eng.baud || 9600);
+  state.wizRadioModel = eng.radio_model || "tm_d700";
   renderWizard();
   if (!$("wizard").open) $("wizard").showModal();
 }
@@ -420,19 +552,63 @@ function missingConfig() {
   return !!(state.status && state.status.conf_exists === false);
 }
 function renderWizard() {
-  $("wiz-steps").innerHTML = wizardSteps.map((name, i) => '<span class="' + (i === state.wizard ? "on" : "") + '">' + (i + 1) + ". " + name + "</span>").join("");
+  const steps = wizardStepsFor(state.wizEngine || "direwolf");
+  if (state.wizard >= steps.length) state.wizard = steps.length - 1;
+  $("wiz-steps").innerHTML = steps.map((key, i) => '<span class="' + (i === state.wizard ? "on" : "") + '">' + (i + 1) + ". " + WIZ_LABELS[key] + "</span>").join("");
   const body = $("wiz-body");
   $("wiz-back").disabled = state.wizard === 0;
-  if (state.wizard === wizIndex.callsign) {
+  const step = steps[state.wizard];
+  if (step === "callsign") {
     body.innerHTML = "<p>Set the station callsign. Use your call, and an SSID if you want one, such as N0CALL-7.</p>"
-      + (missingConfig() ? "<p class='help'>No configuration file exists yet, so the wizard will prepare a complete starter configuration. If you leave MYCALL empty, it uses the placeholder N0CALL.</p>" : "")
       + '<label for="wiz-call">MYCALL</label><input id="wiz-call" placeholder="N0CALL" value="' + escapeHtml(state.wizCall) + '">'
       + '<p id="wiz-error" class="issue error hidden"></p>'
       + helpLine("MYCALL")
       + '<label for="wiz-modem">Modem</label><select id="wiz-modem"><option value="1200">1200 baud APRS (default)</option><option value="9600">9600 baud</option><option value="300">300 baud HF</option></select>'
       + helpLine("MODEM");
     $("wiz-modem").value = state.wizModem || "1200";
-  } else if (state.wizard === wizIndex.audio) {
+  } else if (step === "engine") {
+    body.innerHTML = "<p>Choose how this machine connects to the radio.</p>"
+      + '<label for="wiz-engine">Packet engine</label>'
+      + '<select id="wiz-engine">'
+      + '<option value="direwolf">Dire Wolf (sound card such as a Digirig)</option>'
+      + '<option value="serial_tnc">Radio&#39;s built-in TNC (KISS over serial)</option>'
+      + '<option value="none">None / monitor only</option>'
+      + "</select>"
+      + "<p class='help'>Pick <strong>Radio's built-in TNC</strong> if your radio (for example a Kenwood TM-D700) has its own hardware TNC over a serial cable. Dire Wolf will not be required or started.</p>";
+    $("wiz-engine").value = state.wizEngine || "direwolf";
+  } else if (step === "serial_tnc") {
+    const eng = state.engine || {};
+    const presets = eng.presets || {};
+    const bauds = eng.baud_rates || [1200, 4800, 9600, 19200, 38400, 57600];
+    const devs = eng.serial_devices || [];
+    body.innerHTML = "<p>Configure your radio's built-in serial KISS TNC. PacketBeam lists serial devices without opening them and never sends commands to the radio automatically.</p>"
+      + '<label for="wiz-radio-model">Radio model preset</label><select id="wiz-radio-model"></select>'
+      + '<label for="wiz-serial-dev">Serial device</label><select id="wiz-serial-dev"></select>'
+      + '<label for="wiz-serial-baud">Serial baud rate</label><select id="wiz-serial-baud"></select>'
+      + '<p id="wiz-kiss-notes" class="ai-notice mt-07"></p>'
+      + '<p class="ai-notice">' + escapeHtml(eng.port_sharing_warning || "Only one program can use a serial port at a time.") + "</p>";
+    $("wiz-radio-model").innerHTML = Object.keys(presets).map((k) =>
+      '<option value="' + escapeHtml(k) + '">' + escapeHtml(presets[k].name) + "</option>"
+    ).join("");
+    $("wiz-radio-model").value = state.wizRadioModel || "tm_d700";
+    let devOpts = '<option value="">Choose a serial device…</option>';
+    devs.forEach((d) => {
+      devOpts += '<option value="' + escapeHtml(d.path) + '">' + escapeHtml(d.path) + "</option>";
+    });
+    if (state.wizSerialDev && !devs.some((d) => d.path === state.wizSerialDev)) {
+      devOpts += '<option value="' + escapeHtml(state.wizSerialDev) + '">' + escapeHtml(state.wizSerialDev) + "</option>";
+    }
+    $("wiz-serial-dev").innerHTML = devOpts;
+    $("wiz-serial-dev").value = state.wizSerialDev || (devs[0] ? devs[0].path : "");
+    $("wiz-serial-baud").innerHTML = bauds.map((b) => '<option value="' + b + '">' + b + " baud</option>").join("");
+    $("wiz-serial-baud").value = state.wizSerialBaud || "9600";
+    const updateNotes = () => {
+      const p = presets[$("wiz-radio-model").value] || {};
+      $("wiz-kiss-notes").textContent = (p.kiss_notes || "") + " " + (eng.kenwood_kiss_warning || "");
+    };
+    updateNotes();
+    $("wiz-radio-model").addEventListener("change", updateNotes);
+  } else if (step === "audio") {
     body.innerHTML = "<p>Choose the sound device. If a Digirig is connected, it is suggested automatically. Detection only lists devices.</p><label for='wiz-audio'>ADEVICE</label><select id='wiz-audio'></select>" + helpLine("ADEVICE") + "<p id='wiz-digi' class='help'></p>";
     loadAudio().then(() => {
       if (!$("wiz-audio")) return;
@@ -440,7 +616,7 @@ function renderWizard() {
       $("wiz-audio").value = state.wizAudio || $("adevice").value;
       $("wiz-digi").textContent = $("digirig-note").textContent;
     });
-  } else if (state.wizard === wizIndex.ptt) {
+  } else if (step === "ptt") {
     const fresh = missingConfig();
     body.innerHTML = "<p>Choose how the radio is keyed. For a Digirig, RTS on the CP210x serial port is the usual choice. This wizard does not open that port.</p>"
       + (fresh ? "<p class='help'>The starter configuration leaves PTT out unless you choose one here, so Dire Wolf cannot key the radio. You can add PTT later.</p>" : "")
@@ -451,15 +627,34 @@ function renderWizard() {
       if (fresh && !state.wizPttTouched) $("wiz-ptt").value = "";
       else $("wiz-ptt").value = state.wizPtt || (fresh ? "" : $("ptt").value);
     });
-  } else if (state.wizard === wizIndex.bbs) {
+  } else if (step === "bbs") {
     renderBbsStep();
   } else {
-    body.innerHTML = "<p>The wizard will put the choices into a proposed configuration and show a diff. Nothing is saved until you confirm, and Dire Wolf is not started.</p><pre id='wiz-diff'>Preparing preview…</pre>";
+    body.innerHTML = "<p>Review your choices below. Nothing is saved until you confirm, and no service is started.</p><pre id='wiz-diff'>Preparing preview…</pre>";
     previewWizard();
   }
-  $("wiz-next").textContent = state.wizard === wizardSteps.length - 1 ? "Finish" : "Next";
+  $("wiz-next").textContent = state.wizard === steps.length - 1 ? "Finish" : "Next";
 }
 async function previewWizard() {
+  const mode = state.wizEngine || "direwolf";
+  if (mode === "none") {
+    state.wizContent = "";
+    if ($("wiz-diff")) {
+      $("wiz-diff").textContent = "Packet engine: None / monitor only\nDire Wolf will not be required or started, and sending is disabled.";
+    }
+    return;
+  }
+  if (mode === "serial_tnc") {
+    state.wizContent = "";
+    let text = "Packet engine: Radio's built-in TNC (KISS over serial)\n"
+      + "Radio preset: " + (state.wizRadioModel || "tm_d700") + "\n"
+      + "Serial device: " + (state.wizSerialDev || "(not selected)") + "\n"
+      + "Baud rate: " + (state.wizSerialBaud || "9600") + "\n"
+      + "Dire Wolf: not required in this mode.";
+    if (state.bbs && state.bbs.enabled) text += "\n\n" + await previewBbs();
+    if ($("wiz-diff")) $("wiz-diff").textContent = text;
+    return;
+  }
   const lines = {};
   if (state.wizCall) lines.MYCALL = ["MYCALL " + state.wizCall];
   if (state.wizModem) lines.MODEM = ["MODEM " + state.wizModem];
@@ -595,7 +790,8 @@ $("wizard-open").addEventListener("click", openWizard);
 $("wiz-close").addEventListener("click", () => $("wizard").close());
 $("wiz-back").addEventListener("click", () => { if (state.wizard > 0) { state.wizard -= 1; renderWizard(); } });
 $("wiz-next").addEventListener("click", async () => {
-  if (state.wizard === wizIndex.callsign) {
+  const step = wizardStepKey();
+  if (step === "callsign") {
     state.wizCall = $("wiz-call").value.trim();
     state.wizModem = $("wiz-modem").value;
     if (state.wizCall && !/^[A-Za-z0-9]{1,6}(-([0-9]|1[0-5]))?$/.test(state.wizCall)) {
@@ -606,12 +802,20 @@ $("wiz-next").addEventListener("click", async () => {
       return;
     }
   }
-  if (state.wizard === wizIndex.audio && $("wiz-audio")) state.wizAudio = $("wiz-audio").value;
-  if (state.wizard === wizIndex.ptt && $("wiz-ptt")) {
+  if (step === "engine" && $("wiz-engine")) {
+    state.wizEngine = $("wiz-engine").value;
+  }
+  if (step === "serial_tnc") {
+    if ($("wiz-radio-model")) state.wizRadioModel = $("wiz-radio-model").value;
+    if ($("wiz-serial-dev")) state.wizSerialDev = $("wiz-serial-dev").value;
+    if ($("wiz-serial-baud")) state.wizSerialBaud = $("wiz-serial-baud").value;
+  }
+  if (step === "audio" && $("wiz-audio")) state.wizAudio = $("wiz-audio").value;
+  if (step === "ptt" && $("wiz-ptt")) {
     if ($("wiz-ptt").value !== state.wizPtt) state.wizPttTouched = true;
     state.wizPtt = $("wiz-ptt").value;
   }
-  if (state.wizard === wizIndex.bbs) {
+  if (step === "bbs") {
     collectBbs();
     if (state.bbs && state.bbs.enabled && state.bbs.node_alias.trim().length > 6) {
       $("bbs-error").textContent = "The node alias must be at most 6 characters.";
@@ -619,8 +823,37 @@ $("wiz-next").addEventListener("click", async () => {
       return;
     }
   }
-  if (state.wizard === wizardSteps.length - 1) {
+  const steps = wizardStepsFor(state.wizEngine || "direwolf");
+  if (state.wizard === steps.length - 1) {
     $("wizard").close();
+    const mode = state.wizEngine || "direwolf";
+    const engSave = await api("/api/engine", {
+      method: "POST",
+      body: JSON.stringify({
+        mode,
+        radio_model: state.wizRadioModel || "tm_d700",
+        serial_device: state.wizSerialDev || "",
+        baud: parseInt(state.wizSerialBaud, 10) || 9600,
+        kiss_helper_enabled: !!(state.engine && state.engine.kiss_helper_enabled),
+      }),
+    });
+    if (!engSave.ok) {
+      banner(engSave.error || "Could not save the packet engine setting.", "bad");
+      return;
+    }
+    if (mode !== "direwolf") {
+      await api("/api/wizard/complete", { method: "POST", body: JSON.stringify({}) });
+      await refreshStatus();
+      if (mode === "serial_tnc" && state.bbs && state.bbs.enabled && state.wizBpqContent) {
+        showView("bbs");
+        if ($("bpq-cfg-text")) $("bpq-cfg-text").value = state.wizBpqContent;
+        banner("Packet engine saved for Radio's built-in TNC. Review and save your LinBPQ configuration on the BBS & Links page. Nothing was started.", "ok");
+      } else {
+        showView("status");
+        banner(engSave.message || "Packet engine saved.", "ok");
+      }
+      return;
+    }
     if (state.wizContent) {
       await showProposal(state.wizContent);
       banner(state.wizStarter
@@ -636,6 +869,45 @@ $("wiz-next").addEventListener("click", async () => {
   renderWizard();
 });
 boot();
+if ($("eng-mode")) {
+  $("eng-mode").addEventListener("change", updateEngineFormVisibility);
+  $("eng-preset").addEventListener("change", () => {
+    const presets = (state.engine && state.engine.presets) || {};
+    const p = presets[$("eng-preset").value];
+    if (p && p.default_baud) $("eng-baud").value = String(p.default_baud);
+    updateEngineFormVisibility();
+  });
+  $("eng-kiss-helper-toggle").addEventListener("change", updateEngineFormVisibility);
+  $("eng-save").addEventListener("click", async () => {
+    const body = {
+      mode: $("eng-mode").value,
+      radio_model: $("eng-preset").value,
+      serial_device: $("eng-device").value,
+      baud: parseInt($("eng-baud").value, 10) || 9600,
+      kiss_helper_enabled: $("eng-kiss-helper-toggle").checked,
+    };
+    const data = await api("/api/engine", { method: "POST", body: JSON.stringify(body) });
+    $("eng-result").textContent = data.message || data.error || "";
+    if (data.ok) {
+      banner(data.message, "ok");
+      await refreshStatus();
+    } else if (data.error) {
+      banner(data.error, "bad");
+    }
+  });
+  $("eng-enter-kiss").addEventListener("click", async () => {
+    const dev = $("eng-device").value;
+    const baud = $("eng-baud").value;
+    const ok = await confirmDialog(
+      "Send KISS ON / RESTART to serial TNC?",
+      "This opens " + (dev || "the selected serial port") + " at " + baud + " baud and sends KISS ON then RESTART. It does not transmit on the air, but no other program (such as a radio launcher) may be using the port. To leave KISS mode later, send C0 FF C0 or power-cycle the radio."
+    );
+    if (!ok) return;
+    const data = await api("/api/engine/enter-kiss", { method: "POST", body: JSON.stringify({ confirm: true }) });
+    $("eng-kiss-result").textContent = data.message || data.error || "";
+    banner(data.message || data.error || "", data.ok ? "ok" : "bad");
+  });
+}
 
 async function refreshAiFlag() {
   const data = await api("/api/ai/settings");
@@ -1476,6 +1748,10 @@ function collectBbs() {
   if (!$("bbs-enable")) return;
   state.bbs = {
     enabled: $("bbs-enable").checked,
+    engine: state.wizEngine || currentEngineMode(),
+    serial_device: state.wizSerialDev || "",
+    serial_baud: state.wizSerialBaud || "9600",
+    radio_model: state.wizRadioModel || "tm_d700",
     node_call: $("bbs-node-call").value,
     node_alias: $("bbs-node-alias").value,
     bbs_call: $("bbs-bbs-call").value,
@@ -1497,7 +1773,11 @@ async function previewBbs() {
   if (!body.ptt) body.ptt = "";
   const data = await api("/api/bbs/preview", { method: "POST", body: JSON.stringify(body) });
   if (data.error) return "BBS station: " + data.error;
-  return "Dire Wolf (direwolf.conf):\n" + (data.direwolf.diff || "No changes.")
+  state.wizBpqContent = (data.linbpq && data.linbpq.content) || "";
+  const dwPart = data.direwolf && data.direwolf.skipped
+    ? "Dire Wolf: " + (data.direwolf.note || "Skipped in Radio's built-in TNC mode.")
+    : "Dire Wolf (direwolf.conf):\n" + (data.direwolf.diff || "No changes.");
+  return dwPart
     + "\n\nLinBPQ (bpq32.cfg, compared with the " + data.linbpq.source + " configuration):\n" + (data.linbpq.diff || "No changes.")
     + "\n\n" + data.linbpq.note;
 }

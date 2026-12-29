@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import re
 
+from . import engine
+
 CALL_RE = re.compile(r"^[A-Z0-9]{3,6}(?:-(?:[1-9]|1[0-5]))?$")
 ALIAS_RE = re.compile(r"^[A-Z0-9]{1,6}$")
 FREQ_RE = re.compile(r"^\d{2,4}(?:\.\d{1,4})?$")
@@ -31,6 +33,10 @@ DEFAULTS = {
     "telnet_port": "8010",
     "receive_only": True,
     "publish_locator": False,
+    "engine": "direwolf",
+    "serial_device": "",
+    "serial_baud": "9600",
+    "radio_model": "tm_d700",
 }
 
 
@@ -87,23 +93,56 @@ def validate_station(data: dict) -> dict:
     out["publish_locator"] = bool(values["publish_locator"])
     if out["publish_locator"] and not locator:
         raise BBSError("Enter a locator to show this node on the public BPQ node map.")
-    audio = _clean(values["audio"])
-    if not audio or not re.fullmatch(r"[A-Za-z0-9_:.,=/-]+", audio):
-        raise BBSError("Choose an audio device, for example plughw:CARD=Device,DEV=0.")
-    out["audio"] = audio
-    ptt = _clean(values["ptt"])
-    if ptt and not re.fullmatch(r"[A-Za-z0-9_:.,=/-]+(?: (?:RTS|DTR))?(?: -(?:RTS|DTR))*", ptt):
-        raise BBSError("The PTT setting contains characters that are not allowed.")
-    out["ptt"] = ptt
-    ports = {}
-    for key, label in (("kiss_port", "KISS"), ("http_port", "HTTP"), ("telnet_port", "telnet")):
-        port = _clean(values[key])
-        if not PORT_RE.fullmatch(port) or not 1 <= int(port) <= 65535:
-            raise BBSError(f"The {label} port must be a number from 1 to 65535.")
-        ports[key] = int(port)
-    if len(set(ports.values())) != 3:
-        raise BBSError("The KISS, HTTP, and telnet ports must be different.")
-    out.update({k: str(v) for k, v in ports.items()})
+    eng_mode = _clean(values.get("engine", "direwolf")).lower() or "direwolf"
+    if eng_mode not in engine.MODES:
+        raise BBSError("Choose a valid packet engine: direwolf, serial_tnc, or none.")
+    out["engine"] = eng_mode
+    radio_model = _clean(values.get("radio_model", "tm_d700")).lower() or "tm_d700"
+    if radio_model not in engine.RADIO_PRESETS:
+        raise BBSError("Choose a supported radio preset or Generic KISS TNC.")
+    out["radio_model"] = radio_model
+
+    if eng_mode == "serial_tnc":
+        serial_dev = _clean(values.get("serial_device", ""))
+        if not serial_dev or not engine.SERIAL_PATH_RE.fullmatch(serial_dev) or ".." in serial_dev:
+            raise BBSError("Choose a serial device under /dev/ (for example /dev/ttyUSB0 or /dev/serial/by-id/...).")
+        out["serial_device"] = serial_dev
+        raw_baud = _clean(values.get("serial_baud", "9600"))
+        if not raw_baud.isdigit() or int(raw_baud) not in engine.BAUD_RATES:
+            raise BBSError("Choose a serial baud rate from: " + ", ".join(str(b) for b in engine.BAUD_RATES) + ".")
+        out["serial_baud"] = str(int(raw_baud))
+        out["audio"] = _clean(values.get("audio", ""))
+        out["ptt"] = _clean(values.get("ptt", ""))
+        ports = {}
+        for key, label in (("http_port", "HTTP"), ("telnet_port", "telnet")):
+            port = _clean(values[key])
+            if not PORT_RE.fullmatch(port) or not 1 <= int(port) <= 65535:
+                raise BBSError(f"The {label} port must be a number from 1 to 65535.")
+            ports[key] = int(port)
+        if ports["http_port"] == ports["telnet_port"]:
+            raise BBSError("The HTTP and telnet ports must be different.")
+        out["kiss_port"] = _clean(values.get("kiss_port", "8001")) or "8001"
+        out.update({k: str(v) for k, v in ports.items()})
+    else:
+        audio = _clean(values["audio"])
+        if not audio or not re.fullmatch(r"[A-Za-z0-9_:.,=/-]+", audio):
+            raise BBSError("Choose an audio device, for example plughw:CARD=Device,DEV=0.")
+        out["audio"] = audio
+        ptt = _clean(values["ptt"])
+        if ptt and not re.fullmatch(r"[A-Za-z0-9_:.,=/-]+(?: (?:RTS|DTR))?(?: -(?:RTS|DTR))*", ptt):
+            raise BBSError("The PTT setting contains characters that are not allowed.")
+        out["ptt"] = ptt
+        out["serial_device"] = _clean(values.get("serial_device", ""))
+        out["serial_baud"] = _clean(values.get("serial_baud", "9600")) or "9600"
+        ports = {}
+        for key, label in (("kiss_port", "KISS"), ("http_port", "HTTP"), ("telnet_port", "telnet")):
+            port = _clean(values[key])
+            if not PORT_RE.fullmatch(port) or not 1 <= int(port) <= 65535:
+                raise BBSError(f"The {label} port must be a number from 1 to 65535.")
+            ports[key] = int(port)
+        if len(set(ports.values())) != 3:
+            raise BBSError("The KISS, HTTP, and telnet ports must be different.")
+        out.update({k: str(v) for k, v in ports.items()})
     out["receive_only"] = bool(values["receive_only"])
     return out
 
@@ -150,8 +189,32 @@ def direwolf_proposal(station: dict, current: str = "") -> str:
 
 
 def linbpq_port_section(station: dict) -> str:
-    """Return the LinBPQ radio PORT block that connects to Dire Wolf over KISS TCP."""
+    """Return the LinBPQ radio PORT block for either Dire Wolf KISS TCP or a serial KISS TNC."""
     s = station
+    if s.get("engine") == "serial_tnc":
+        preset = engine.preset_info(s.get("radio_model", "generic"))
+        port_id = f"{s['frequency']} {preset['name']}"[:30]
+        return "\n".join([
+            "PORT",
+            " PORTNUM=2",
+            f" ID={port_id}",
+            " TYPE=ASYNC",
+            " PROTOCOL=KISS",
+            f" COMPORT={s['serial_device']}",
+            f" SPEED={s['serial_baud']}",
+            " CHANNEL=A",
+            " FRACK=7000",
+            " RESPTIME=1500",
+            " RETRIES=10",
+            " MAXFRAME=2",
+            " PACLEN=128",
+            " TXDELAY=300",
+            " TXTAIL=100",
+            " SLOTTIME=100",
+            " PERSIST=64",
+            " DIGIFLAG=0",
+            "ENDPORT",
+        ]) + "\n"
     return "\n".join([
         "PORT",
         " PORTNUM=2",
@@ -353,7 +416,7 @@ def validate_bpq(text: str) -> list[dict]:
     if ports != ends:
         add("error", 0, f"There are {ports} PORT lines but {ends} ENDPORT lines.")
     if not any("PROTOCOL=KISS" in l.upper().replace(" ", "") for _, l in active):
-        add("warning", 0, "No KISS port was found, so LinBPQ may not be connected to Dire Wolf.")
+        add("warning", 0, "No KISS port was found, so LinBPQ may not be connected to Dire Wolf or a serial TNC.")
     for number, line in active:
         upper = line.upper().replace(" ", "")
         for key in ("HTTPPORT=", "TCPPORT=", "FBBPORT="):
@@ -370,6 +433,12 @@ def validate_bpq(text: str) -> list[dict]:
                 lo, hi, msg = INT_RANGES[uk]
                 if not v.isdigit() or not lo <= int(v) <= hi:
                     add("error", number, msg)
+            elif uk == "COMPORT":
+                if not v or not engine.SERIAL_PATH_RE.fullmatch(v) or ".." in v:
+                    add("error", number, "COMPORT must be a serial device path under /dev/, for example /dev/ttyUSB0.")
+            elif uk == "SPEED":
+                if not v.isdigit() or int(v) not in engine.BAUD_RATES:
+                    add("error", number, "SPEED must be a standard serial baud rate: " + ", ".join(str(b) for b in engine.BAUD_RATES) + ".")
         elif body.upper().startswith("APPLICATION "):
             parts = [x.strip() for x in body[len("APPLICATION "):].split(",")]
             if not parts or not parts[0].isdigit() or not 1 <= int(parts[0]) <= 32:
@@ -377,6 +446,16 @@ def validate_bpq(text: str) -> list[dict]:
             elif len(parts) < 2 or not parts[1]:
                 add("error", number, "APPLICATION is missing a command name, for example BBS.")
     parsed = parse_bpq(text)
+    for pt in parsed.get("ports", []):
+        if pt.get("is_kiss"):
+            has_serial = bool(pt.get("comport"))
+            has_tcp = bool(pt.get("ipaddr") or pt.get("tcpport"))
+            if has_serial and has_tcp:
+                add("warning", pt.get("line", 0), "KISS port sets both COMPORT (serial) and IPADDR/TCPPORT (TCP). Use one transport per port.")
+            elif has_serial and not pt.get("speed"):
+                add("error", pt.get("line", 0), "Serial KISS port sets COMPORT without SPEED. Add SPEED=9600 (or your TNC's baud rate).")
+            elif not has_serial and not has_tcp:
+                add("warning", pt.get("line", 0), "KISS port has neither COMPORT (serial) nor IPADDR/TCPPORT (TCP).")
     if parsed["kiss_present"]:
         txtail = parsed["kiss"].get("txtail", "")
         if not txtail:
@@ -502,6 +581,9 @@ def parse_bpq(text: str) -> dict:
                 "protocol": "",
                 "ipaddr": "",
                 "tcpport": "",
+                "comport": "",
+                "speed": "",
+                "channel": "",
                 "httpport": "",
                 "fbbport": "",
                 "txdelay": "",

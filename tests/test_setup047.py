@@ -186,7 +186,9 @@ class SetupHttpTests(unittest.TestCase):
 class FrontendSetupTests(unittest.TestCase):
     def test_wizard_has_no_password_step(self):
         js = (ROOT / "packetbeam/static/app.js").read_text()
-        self.assertIn('const wizardSteps = ["Callsign", "Audio", "PTT", "BBS station", "Review"];', js)
+        self.assertIn("function wizardStepsFor(mode)", js)
+        self.assertIn('engine: "Packet engine"', js)
+        self.assertNotIn("Password", js.split("const WIZ_LABELS = {")[1].split("};")[0])
         self.assertNotIn("wiz-new", js)
         self.assertNotIn("wiz-current", js)
 

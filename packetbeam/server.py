@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import ai, ax25, bbs, cloud_ai, conf, devices, errors, responder, system
+from . import ai, ax25, bbs, cloud_ai, conf, devices, engine, errors, responder, system
 from .auth import (DEFAULT_PASSWORD, RateLimit, Sessions, callsign_names,
                    hash_password, load_env, password_problem, verify_password, write_env)
 
@@ -127,7 +127,7 @@ def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 
 class Handler(BaseHTTPRequestHandler):
     """Handle browser and API requests for one connection."""
-    server_version = "PacketBeam/0.4.14"
+    server_version = "PacketBeam/0.4.15"
     sys_version = ""
     timeout = 30
 
@@ -332,6 +332,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/status":
             self._json(status_payload())
             return
+        if path == "/api/engine":
+            self._json(engine_payload())
+            return
         if path == "/api/linbpq":
             self._json(linbpq_payload())
             return
@@ -399,6 +402,12 @@ class Handler(BaseHTTPRequestHandler):
             sessions.drop(self._cookie_token())
             self._json({"ok": True}, headers={"Set-Cookie": "dwctl_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"})
             return
+        if path == "/api/engine":
+            self._engine_save(data)
+            return
+        if path == "/api/engine/enter-kiss":
+            self._engine_enter_kiss(data)
+            return
         if path == "/api/service":
             self._service(data)
             return
@@ -447,6 +456,16 @@ class Handler(BaseHTTPRequestHandler):
                 self._change_password(data)
             return
         if path == "/api/wizard/complete":
+            eng = engine.load_settings(STATE_DIR)
+            if eng["mode"] != "direwolf":
+                mark_setup_complete()
+                self._json({
+                    "ok": True,
+                    "setup_complete": True,
+                    "engine": engine_payload(),
+                    "message": "Setup saved for " + engine.MODE_INFO[eng["mode"]]["label"] + ".",
+                })
+                return
             self._json({
                 "error": "Setup is marked complete only after the configuration is saved.",
                 "setup_complete": setup_complete(),
@@ -573,6 +592,46 @@ class Handler(BaseHTTPRequestHandler):
             payload["setup_complete"] = setup_complete()
         self._json(payload, headers={"Set-Cookie": cookie})
 
+    def _engine_save(self, data: dict) -> None:
+        """Save the per-machine packet engine setting without touching any serial port."""
+        try:
+            saved = engine.save_settings(STATE_DIR, data)
+        except engine.EngineError as exc:
+            self._json({"error": str(exc)}, 400)
+            return
+        except OSError as exc:
+            self._json({"error": errors.describe(f"Could not save the packet engine settings in {STATE_DIR}", exc, errors.LOG_HINT)}, 500)
+            return
+        payload = engine_payload()
+        mode_label = engine.MODE_INFO[saved["mode"]]["label"]
+        note = f"Packet engine saved: {mode_label}."
+        if saved["mode"] != "direwolf":
+            state = system.unit_state()
+            if state["running"]:
+                note += " Dire Wolf is still running and was not stopped automatically. Stop it from the Status page when you are ready."
+        payload["ok"] = True
+        payload["message"] = note
+        self._json(payload)
+
+    def _engine_enter_kiss(self, data: dict) -> None:
+        """Explicit, opt-in helper to send KISS ON / RESTART to a serial TNC."""
+        if data.get("confirm") is not True:
+            self._json({"error": "Confirm this action first before sending KISS ON / RESTART to the serial TNC."}, 400)
+            return
+        eng = engine.load_settings(STATE_DIR)
+        if eng["mode"] != "serial_tnc":
+            self._json({"error": "Switch the packet engine to Radio's built-in TNC before using the Enter KISS mode helper."}, 409)
+            return
+        if not eng.get("kiss_helper_enabled"):
+            self._json({"error": "The manual Enter KISS mode helper is turned off by default. Enable it in the Packet engine settings first."}, 409)
+            return
+        try:
+            ok, msg = engine.enter_kiss_mode(eng["serial_device"], eng["baud"], eng["radio_model"])
+        except engine.EngineError as exc:
+            self._json({"error": str(exc)}, 400)
+            return
+        self._json({"ok": ok, "message": msg} if ok else {"ok": False, "error": msg, "message": msg}, 200 if ok else 409)
+
     def _service(self, data: dict) -> None:
         """Run a confirmed start, stop, or restart action for Dire Wolf."""
         action = str(data.get("action", ""))
@@ -581,6 +640,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         if data.get("confirm") is not True:
             self._json({"error": "Confirm the action first. Starting or restarting Dire Wolf can key the radio."}, 400)
+            return
+        eng = engine.load_settings(STATE_DIR)
+        if action in {"start", "restart"} and eng["mode"] != "direwolf":
+            mode_label = engine.MODE_INFO[eng["mode"]]["label"]
+            self._json({
+                "error": f"Dire Wolf is not used in {mode_label} mode, so it was not {action}ed. "
+                         "Switch the Packet engine to Dire Wolf on the Status page if you want to run Dire Wolf.",
+            }, 409)
             return
         state = system.unit_state()
         if not state["installed"]:
@@ -791,6 +858,17 @@ class Handler(BaseHTTPRequestHandler):
         if data.get("authorize_transmission") is not True:
             self._json({"error": "Sending was not authorized. Check the box that says you are authorizing an on-air transmission."}, 400)
             return
+        eng = engine.load_settings(STATE_DIR)
+        if eng["mode"] == "none":
+            self._json({"error": "Packet engine is set to None / monitor only, so sending is disabled. Nothing was sent."}, 409)
+            return
+        if eng["mode"] == "serial_tnc":
+            self._json({
+                "error": "This machine is set to Radio's built-in TNC (KISS over serial), where LinBPQ owns the serial port. "
+                         "PacketBeam does not open the serial port directly so it will not fight LinBPQ for the radio. "
+                         "Send packets through LinBPQ's web interface or terminal instead. Nothing was sent.",
+            }, 409)
+            return
         state = system.unit_state()
         if not state["running"]:
             self._json({"error": "Dire Wolf is not running, so nothing was sent. Start Dire Wolf on the Status page after confirming that it is safe to transmit."}, 409)
@@ -937,8 +1015,10 @@ class Handler(BaseHTTPRequestHandler):
         The journalctl child process is stopped when the browser disconnects.
         """
         import subprocess
+        eng = engine.load_settings(STATE_DIR)
+        journal_unit = "linbpq" if eng["mode"] == "serial_tnc" else "direwolf"
         proc = subprocess.Popen(
-            ["journalctl", "-u", "direwolf", "-f", "-n", "80", "-o", "short-iso", "--no-pager"],
+            ["journalctl", "-u", journal_unit, "-f", "-n", "80", "-o", "short-iso", "--no-pager"],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
@@ -1227,6 +1307,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def _responder_mode(self, data: dict) -> None:
         """Change the responder mode. Live requires the typed confirmation."""
+        wanted = str(data.get("mode", "")).strip().lower()
+        if wanted == "live":
+            eng = engine.load_settings(STATE_DIR)
+            if eng["mode"] == "none":
+                self._json({"error": "Packet engine is set to None / monitor only, so the on-air responder cannot go Live."}, 409)
+                return
+            if eng["mode"] == "serial_tnc":
+                self._json({
+                    "error": "The built-in on-air responder sends through Dire Wolf's KISS TCP port and cannot share the serial port with LinBPQ in Radio's built-in TNC mode. "
+                             "Keep the responder Off or in Dry-run mode.",
+                }, 409)
+                return
         try:
             get_responder().set_mode(str(data.get("mode", "")), str(data.get("confirmation", "")))
         except responder.ResponderError as exc:
@@ -1277,26 +1369,44 @@ class Handler(BaseHTTPRequestHandler):
 
     def _bbs_preview(self, data: dict) -> None:
         """Build proposed Dire Wolf and LinBPQ configurations for a BBS station. Nothing is saved."""
+        merged = dict(data) if isinstance(data, dict) else {}
+        eng = engine.load_settings(STATE_DIR)
+        merged.setdefault("engine", eng["mode"])
+        if merged.get("engine") == "serial_tnc":
+            merged.setdefault("serial_device", eng["serial_device"])
+            merged.setdefault("serial_baud", str(eng["baud"]))
+            merged.setdefault("radio_model", eng["radio_model"])
         try:
-            station = bbs.validate_station(data)
+            station = bbs.validate_station(merged)
         except bbs.BBSError as exc:
             self._json({"error": str(exc)}, 400)
             return
-        exists, current, err = system.read_conf()
-        if err:
-            self._json({"error": friendly_conf_error(err)}, 500)
-            return
         source, bpq_current, bpq_err = system.read_bpq()
-        dw = bbs.direwolf_proposal(station, current)
-        port_note = choose_free_http_port(station, data, source)
+        port_note = choose_free_http_port(station, merged, source)
         bpq = bbs.linbpq_proposal(station)
-        self._json({
-            "station": station,
-            "direwolf": {
+        if station["engine"] == "serial_tnc":
+            dw_payload = {
+                "skipped": True,
+                "note": "Dire Wolf is not used in Radio's built-in TNC mode. LinBPQ talks directly to the serial KISS TNC.",
+                "content": "",
+                "diff": "",
+                "issues": [],
+            }
+        else:
+            exists, current, err = system.read_conf()
+            if err:
+                self._json({"error": friendly_conf_error(err)}, 500)
+                return
+            dw = bbs.direwolf_proposal(station, current)
+            dw_payload = {
+                "skipped": False,
                 "content": dw,
                 "diff": conf.unified_diff(conf.mask_iglogin(current), dw, conf_path()),
                 "issues": [i.as_dict() for i in conf.validate(dw)],
-            },
+            }
+        self._json({
+            "station": station,
+            "direwolf": dw_payload,
             "linbpq": {
                 "content": bpq,
                 "source": source,
@@ -1659,6 +1769,7 @@ def bbs_status_payload() -> dict:
 
 def onair_test_payload() -> dict:
     """Return read-only pre-flight checks for the guided supervised on-air test checklist."""
+    eng = engine.load_settings(STATE_DIR)
     dw_state = system.unit_state()
     bpq_state = system.linbpq_unit_state()
     exists, dw_text, dw_err = system.read_conf()
@@ -1674,6 +1785,8 @@ def onair_test_payload() -> dict:
     txtail_ok = txtail.isdigit() and int(txtail) >= 50
     dw_running = bool(dw_state.get("running"))
     return {
+        "engine_mode": eng["mode"],
+        "engine_label": engine.MODE_INFO[eng["mode"]]["label"],
         "direwolf_running": dw_running,
         "linbpq_running": bool(bpq_state.get("running")),
         "mycall": mycall,
@@ -1684,7 +1797,7 @@ def onair_test_payload() -> dict:
         "kiss_port": kiss_port,
         "bpq_txtail": txtail,
         "bpq_txtail_ok": txtail_ok,
-        "ready_to_transmit": bool(dw_running and ptt_lines and mycall_ready and kiss_port > 0),
+        "ready_to_transmit": bool(eng["mode"] == "direwolf" and dw_running and ptt_lines and mycall_ready and kiss_port > 0),
     }
 
 
@@ -1709,8 +1822,9 @@ def linbpq_payload() -> dict:
 
 
 def linbpq_health_checks() -> list[tuple]:
-    """Return health check rows for LinBPQ and its link to Dire Wolf."""
+    """Return health check rows for LinBPQ and its link to Dire Wolf or a serial KISS TNC."""
     rows = []
+    eng = engine.load_settings(STATE_DIR)
     state = system.linbpq_unit_state()
     rows.append((
         "LinBPQ installed",
@@ -1720,30 +1834,47 @@ def linbpq_health_checks() -> list[tuple]:
         ) if state["installed"] else "LinBPQ was not found in /opt/linbpq.",
         "" if state["installed"] else "Install LinBPQ and leave it stopped until the station setup is approved.",
     ))
-    exists, dw_text, err = system.read_conf()
-    kiss = conf.kiss_port(dw_text) if exists and not err else 8001
-    rows.append((
-        "Dire Wolf KISS port configured",
-        kiss != 0,
-        f"Dire Wolf KISS TCP port is {kiss}." if kiss else "KISSPORT is 0, so KISS TCP is disabled and LinBPQ cannot connect.",
-        "" if kiss else "Set KISSPORT 8001 in direwolf.conf.",
-    ))
     source, bpq_text, bpq_err = system.read_bpq()
     target = bbs.bpq_kiss_target(bpq_text) if bpq_text else None
-    if state["running"]:
-        if target:
-            ok = system.tcp_reachable(target[0], target[1])
-            detail = f"LinBPQ is running and Dire Wolf's KISS port {target[1]} is " + ("reachable." if ok else "not reachable. Is Dire Wolf running?")
+    if eng["mode"] == "serial_tnc":
+        parsed = bbs.parse_bpq(bpq_text) if bpq_text else {}
+        serial_ports = [pt for pt in parsed.get("ports", []) if pt.get("is_kiss") and pt.get("comport")]
+        if serial_ports:
+            pt = serial_ports[0]
+            dev_ok, dev_msg = engine.device_status(pt["comport"])
+            detail = f"LinBPQ is configured for serial KISS on {pt['comport']} at {pt.get('speed') or '?'} baud. {dev_msg}"
+            fix = "" if dev_ok else "Connect the USB-serial adapter or update COMPORT on the BBS & Links page."
+            rows.append(("LinBPQ serial KISS port", dev_ok, detail, fix))
         else:
-            ok, detail = False, "LinBPQ is running, but its configuration has no KISS TCP port."
-    else:
-        ok = True
-        detail = "LinBPQ is not running, so the KISS connection is not checked."
-        if target:
-            detail += f" It would connect to {target[0]} port {target[1]}" + ("." if target[1] == kiss else f", but Dire Wolf uses port {kiss}.")
-            if target[1] != kiss:
-                ok = False
-    rows.append(("LinBPQ KISS connection", ok, detail, "" if ok else "Start Dire Wolf first, and make sure both use the same KISS port."))
+            rows.append((
+                "LinBPQ serial KISS port",
+                True if not bpq_text else False,
+                "No bpq32.cfg has been saved yet." if not bpq_text else "bpq32.cfg does not have a serial KISS port (COMPORT/SPEED) yet.",
+                "Open BBS & Links (or the Setup wizard) to generate a serial KISS bpq32.cfg for this radio.",
+            ))
+    elif eng["mode"] == "direwolf":
+        exists, dw_text, err = system.read_conf()
+        kiss = conf.kiss_port(dw_text) if exists and not err else 8001
+        rows.append((
+            "Dire Wolf KISS port configured",
+            kiss != 0,
+            f"Dire Wolf KISS TCP port is {kiss}." if kiss else "KISSPORT is 0, so KISS TCP is disabled and LinBPQ cannot connect.",
+            "" if kiss else "Set KISSPORT 8001 in direwolf.conf.",
+        ))
+        if state["running"]:
+            if target:
+                ok = system.tcp_reachable(target[0], target[1])
+                detail = f"LinBPQ is running and Dire Wolf's KISS port {target[1]} is " + ("reachable." if ok else "not reachable. Is Dire Wolf running?")
+            else:
+                ok, detail = False, "LinBPQ is running, but its configuration has no KISS TCP port."
+        else:
+            ok = True
+            detail = "LinBPQ is not running, so the KISS connection is not checked."
+            if target:
+                detail += f" It would connect to {target[0]} port {target[1]}" + ("." if target[1] == kiss else f", but Dire Wolf uses port {kiss}.")
+                if target[1] != kiss:
+                    ok = False
+        rows.append(("LinBPQ KISS connection", ok, detail, "" if ok else "Start Dire Wolf first, and make sure both use the same KISS port."))
     listeners = {p["port"] for p in system.listening_ports()}
     wanted = []
     if bpq_text:
@@ -1935,14 +2066,45 @@ def wait_for_start_failure(seconds: float = 6.0) -> str:
             return ""
         time.sleep(0.5)
 
+def engine_payload() -> dict:
+    """Return the saved packet engine settings, presets, and serial device list (never opening any port)."""
+    saved = engine.load_settings(STATE_DIR)
+    serial = system.serial_candidates()
+    dev_ok, dev_msg = engine.device_status(saved["serial_device"]) if saved["mode"] == "serial_tnc" else (True, "")
+    return {
+        **saved,
+        "modes": engine.MODE_INFO,
+        "presets": engine.RADIO_PRESETS,
+        "baud_rates": list(engine.BAUD_RATES),
+        "serial_devices": serial,
+        "device_present": dev_ok,
+        "device_note": dev_msg,
+        "port_sharing_warning": engine.PORT_SHARING_WARNING,
+        "kenwood_kiss_warning": engine.KENWOOD_KISS_WARNING,
+    }
+
+
 def status_payload() -> dict:
     """Collect service and configuration status for the Status page."""
+    eng = engine_payload()
     state = system.unit_state()
     exists, text, err = system.read_conf()
     state["conf_path"] = conf_path()
     state["conf_exists"] = exists
     state["conf_error"] = err
-    if not state["installed"]:
+    state["engine"] = eng
+    if eng["mode"] == "serial_tnc":
+        preset = engine.preset_info(eng["radio_model"])
+        dev = eng["serial_device"] or "(no serial device selected)"
+        state["summary"] = (
+            f"Using {preset['name']} built-in KISS TNC on {dev} at {eng['baud']} baud. "
+            "Dire Wolf is not needed in this mode."
+        )
+        if eng["serial_device"] and not eng["device_present"]:
+            state["summary"] += " " + eng["device_note"]
+    elif eng["mode"] == "none":
+        state["summary"] = "Packet engine is set to None / monitor only. Dire Wolf is not used in this mode."
+    elif not state["installed"]:
         state["summary"] = "Dire Wolf isn't installed on this machine."
     elif state.get("active_state") == "failed":
         state["summary"] = "Dire Wolf is installed but stopped with an error (failed)."
@@ -2023,19 +2185,75 @@ def forms_payload() -> dict:
 
 def health_payload() -> dict:
     """Run read-only checks and return plain-language results and suggestions."""
+    eng = engine_payload()
     state = system.unit_state()
-    exists, text, err = system.read_conf()
-    audio = system.alsa_devices()
-    usb = system.usb_devices()
-    serial = system.serial_candidates()
-    digirig = system.detect_digirig(audio, usb, serial)
-    issues = conf.validate(text) if exists and not err else []
-    ports = system.listening_ports()
-    kiss = conf.kiss_port(text) if exists else 8001
+    serial = eng["serial_devices"]
     checks = []
 
     def add(name, ok, detail, fix=""):
         checks.append({"name": name, "ok": ok, "detail": detail, "fix": fix})
+
+    mode_info = engine.MODE_INFO[eng["mode"]]
+    if eng["mode"] == "serial_tnc":
+        preset = engine.preset_info(eng["radio_model"])
+        add(
+            "Packet engine",
+            True,
+            f"{mode_info['label']}: {preset['name']} at {eng['baud']} baud. Dire Wolf is not required in this mode.",
+            "",
+        )
+        if eng["serial_device"]:
+            add(
+                "Serial TNC device",
+                eng["device_present"],
+                eng["device_note"] + " (Checked without opening the serial port.)",
+                "" if eng["device_present"] else "Plug in the USB-serial adapter or pick a connected device on the Status page.",
+            )
+        else:
+            add(
+                "Serial TNC device",
+                False,
+                "No serial device has been selected for Radio's built-in TNC mode.",
+                "Open the Status page (or Setup wizard) and pick your radio's serial device.",
+            )
+        holders = system.audio_holders().strip()
+        add(
+            "Serial port users",
+            True,
+            holders or "No process currently has a serial port open.",
+            engine.PORT_SHARING_WARNING,
+        )
+        from . import selftest
+        add(*selftest.health_check())
+        add(*ai_health_check())
+        add(*responder_health_check())
+        for row in linbpq_health_checks():
+            add(*row)
+        return {"checks": checks, "digirig": {"present": False, "note": "Skipped in Radio's built-in TNC mode."}, "state": state, "engine": eng}
+
+    if eng["mode"] == "none":
+        add(
+            "Packet engine",
+            True,
+            f"{mode_info['label']}. Dire Wolf and audio/TNC checks are skipped.",
+            "",
+        )
+        from . import selftest
+        add(*selftest.health_check())
+        add(*ai_health_check())
+        add(*responder_health_check())
+        for row in linbpq_health_checks():
+            add(*row)
+        return {"checks": checks, "digirig": {"present": False, "note": "Skipped in None / monitor only mode."}, "state": state, "engine": eng}
+
+    add("Packet engine", True, f"{mode_info['label']}.", "")
+    exists, text, err = system.read_conf()
+    audio = system.alsa_devices()
+    usb = system.usb_devices()
+    digirig = system.detect_digirig(audio, usb, serial)
+    issues = conf.validate(text) if exists and not err else []
+    ports = system.listening_ports()
+    kiss = conf.kiss_port(text) if exists else 8001
 
     add(
         "Dire Wolf installed",
@@ -2101,7 +2319,7 @@ def health_payload() -> dict:
     add(*responder_health_check())
     for row in linbpq_health_checks():
         add(*row)
-    return {"checks": checks, "digirig": digirig, "state": state}
+    return {"checks": checks, "digirig": digirig, "state": state, "engine": eng}
 
 
 def classify_log(line: str) -> dict:
