@@ -46,7 +46,8 @@ def privileged_commands() -> list[list[str]]:
     for base in ("direwolf.conf", "bpq32.cfg"):
         for suffix in ("", "-1", "-10", "-999"):
             commands.append([helper, "read-backup", f"{base}.20000101-000000{suffix}"])
-    for c in ("holders", "update-hash", "read-bpq", "write-bpq", "bbs-stats", "write-ai-key", "check-ai-key"):
+    for c in ("holders", "update-hash", "read-bpq", "write-bpq", "bbs-stats", "write-ai-key", "check-ai-key",
+                   "rigctld-create", "rigctld-start", "rigctld-stop", "rigctld-enable", "rigctld-disable", "rigctld-remove"):
         commands.append([helper, c])
     return commands + _permissions()
 

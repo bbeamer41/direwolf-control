@@ -899,6 +899,176 @@ def check_ai_key() -> int:
     return 0
 
 
+RIGCTLD_UNIT_PATH = Path("/etc/systemd/system/packetbeam-rigctld.service")
+RIGCTLD_USER = "packetbeam-rig"
+RIGCTLD_PORT = 4532
+RIG_DEVICE_RE = re.compile(r"^/dev/[A-Za-z0-9_./:@+-]+$")
+RIG_NET_RE = re.compile(r"^(?:localhost|127\.0\.0\.1|[A-Za-z0-9.-]+):[0-9]{1,5}$")
+RIG_BAUDS = {1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200}
+
+
+def _rig_fail(message: str) -> int:
+    print(message, file=sys.stderr)
+    return 1
+
+
+def _rig_systemctl(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["/usr/bin/systemctl", *args], capture_output=True, text=True, timeout=30, check=False)
+
+
+def _rig_unit_props() -> dict:
+    proc = _rig_systemctl("show", "packetbeam-rigctld.service", "-p", "LoadState", "-p", "ActiveState", "-p", "UnitFileState")
+    return dict(line.split("=", 1) for line in proc.stdout.splitlines() if "=" in line)
+
+
+def _rig_port_busy() -> list[str]:
+    try:
+        proc = subprocess.run(["/usr/bin/ss", "-ltnH"], capture_output=True, text=True, timeout=5, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    found = []
+    for line in proc.stdout.splitlines():
+        parts = line.split()
+        if len(parts) >= 4 and parts[3].rsplit(":", 1)[-1] == str(RIGCTLD_PORT):
+            found.append(parts[3])
+    return found
+
+
+def _rig_read_request() -> dict | None:
+    raw = sys.stdin.read(4096)
+    try:
+        import json
+        data = json.loads(raw or "{}")
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def rigctld_create() -> int:
+    """Create or update the stopped, disabled rigctld unit from validated settings. Never starts it."""
+    import pwd
+    data = _rig_read_request()
+    if data is None:
+        return _rig_fail("Could not create the radio control service: the settings sent to the PacketBeam helper were not valid JSON. Reload the dashboard and try again.")
+    try:
+        model = int(data.get("model", 0))
+        baud = int(data.get("baud", 9600))
+    except (TypeError, ValueError):
+        return _rig_fail("Could not create the radio control service: the radio model and baud rate must be numbers.")
+    device = str(data.get("device", "") or "").strip()
+    if not 1 <= model <= 99999:
+        return _rig_fail("Could not create the radio control service: choose a radio model from the Hamlib list first.")
+    if baud not in RIG_BAUDS:
+        return _rig_fail(f"Could not create the radio control service: the baud rate {baud} is not supported.")
+    if not device or ".." in device or not (RIG_DEVICE_RE.fullmatch(device) or RIG_NET_RE.fullmatch(device)):
+        return _rig_fail("Could not create the radio control service: choose a CAT device under /dev/, such as /dev/serial/by-id/..., first.")
+    rigctld = "/usr/bin/rigctld"
+    if not os.path.exists(rigctld):
+        return _rig_fail("Could not create the radio control service: /usr/bin/rigctld is not installed. Install the Hamlib tools with: sudo apt install libhamlib-utils")
+    try:
+        pwd.getpwnam(RIGCTLD_USER)
+    except KeyError:
+        return _rig_fail(f"Could not create the radio control service: the {RIGCTLD_USER} service account does not exist. Run the PacketBeam installer again to create it.")
+    props = _rig_unit_props()
+    if props.get("ActiveState") == "active":
+        return _rig_fail("Could not change the radio control service: it is running. Stop it from the Radio control section, then save the new settings.")
+    if _is_symlink(RIGCTLD_UNIT_PATH):
+        return _rig_fail(f"Could not create the radio control service: {RIGCTLD_UNIT_PATH} is a symbolic link. Remove it and try again.")
+    if not RIGCTLD_UNIT_PATH.exists():
+        busy = _rig_port_busy()
+        if busy:
+            return _rig_fail(f"Could not create the radio control service: TCP port {RIGCTLD_PORT} is already used by another program ({', '.join(busy)}). "
+                             "rigctld uses this port. Stop the other program, or leave radio control off if that program is a rigctld you want to keep.")
+    unit = f"""# Created by PacketBeam at the station owner's request. Managed from the dashboard.
+[Unit]
+Description=PacketBeam radio control (Hamlib rigctld) on 127.0.0.1:{RIGCTLD_PORT}
+After=network.target
+
+[Service]
+Type=simple
+User={RIGCTLD_USER}
+Group={RIGCTLD_USER}
+# Serial port access is granted only to this service while it runs.
+SupplementaryGroups=dialout
+ExecStart={rigctld} -m {model} -r {device} -s {baud} -T 127.0.0.1 -t {RIGCTLD_PORT}
+Restart=no
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
+"""
+    try:
+        tmp = RIGCTLD_UNIT_PATH.with_name(".packetbeam-rigctld.service.tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o644)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(unit)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, RIGCTLD_UNIT_PATH)
+    except OSError as exc:
+        _helper_error("Could not write the radio control service file", RIGCTLD_UNIT_PATH, exc)
+        return 1
+    proc = _rig_systemctl("daemon-reload")
+    if proc.returncode != 0:
+        return _rig_fail(f"The radio control service file was written, but systemctl daemon-reload failed: {(proc.stderr or '').strip()}")
+    print("OK created")
+    return 0
+
+
+def rigctld_action(action: str) -> int:
+    """Start, stop, enable, disable, or remove the rigctld unit on explicit request."""
+    props = _rig_unit_props()
+    exists = props.get("LoadState", "not-found") not in {"not-found", ""} and RIGCTLD_UNIT_PATH.exists()
+    if action == "remove":
+        if not RIGCTLD_UNIT_PATH.exists():
+            print("OK not created")
+            return 0
+        if _is_symlink(RIGCTLD_UNIT_PATH):
+            return _rig_fail(f"Could not remove the radio control service: {RIGCTLD_UNIT_PATH} is a symbolic link.")
+        _rig_systemctl("disable", "--now", "packetbeam-rigctld.service")
+        try:
+            RIGCTLD_UNIT_PATH.unlink()
+        except OSError as exc:
+            _helper_error("Could not remove the radio control service file", RIGCTLD_UNIT_PATH, exc)
+            return 1
+        _rig_systemctl("daemon-reload")
+        print("OK removed")
+        return 0
+    if not exists:
+        return _rig_fail("Could not " + action + " the radio control service: it has not been created yet. Create it from the Radio control (Hamlib) section first.")
+    if action == "start":
+        if props.get("ActiveState") != "active":
+            busy = _rig_port_busy()
+            if busy:
+                return _rig_fail(f"Could not start the radio control service: TCP port {RIGCTLD_PORT} is already used by another program ({', '.join(busy)}). Stop that program first.")
+        proc = _rig_systemctl("start", "packetbeam-rigctld.service")
+    elif action == "stop":
+        proc = _rig_systemctl("stop", "packetbeam-rigctld.service")
+    elif action == "enable":
+        proc = _rig_systemctl("enable", "packetbeam-rigctld.service")
+    elif action == "disable":
+        proc = _rig_systemctl("disable", "packetbeam-rigctld.service")
+    else:
+        return _rig_fail(f"Unknown radio control action {action}.")
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip() or f"exit code {proc.returncode}"
+        return _rig_fail(f"Could not {action} the radio control service (packetbeam-rigctld.service): {detail}. See why with: journalctl -u packetbeam-rigctld -n 30")
+    if action == "start":
+        time.sleep(1.0)
+        after = _rig_unit_props()
+        if after.get("ActiveState") != "active":
+            log = subprocess.run(["/usr/bin/journalctl", "-u", "packetbeam-rigctld", "--no-pager", "-n", "8", "-o", "cat"],
+                                 capture_output=True, text=True, timeout=10, check=False)
+            tail = _clean_error(log.stdout.strip().splitlines()[-1] if log.stdout.strip() else "")
+            return _rig_fail("The radio control service started and then stopped, so rigctld is not running."
+                             + (f" rigctld said: {tail}." if tail else "")
+                             + " Check that the CAT cable is connected, the radio is on, and no other program (such as a radio launcher) is using the port. Details: journalctl -u packetbeam-rigctld -n 30")
+    print("OK " + action)
+    return 0
+
+
 def main() -> int:
     """Dispatch only the exact commands and argument counts this helper supports."""
     if os.geteuid() != 0:
@@ -933,6 +1103,18 @@ def main() -> int:
         return write_ai_key()
     if cmd == "check-ai-key" and not extra:
         return check_ai_key()
+    if cmd == "rigctld-create" and not extra:
+        return rigctld_create()
+    if cmd == "rigctld-start" and not extra:
+        return rigctld_action("start")
+    if cmd == "rigctld-stop" and not extra:
+        return rigctld_action("stop")
+    if cmd == "rigctld-enable" and not extra:
+        return rigctld_action("enable")
+    if cmd == "rigctld-disable" and not extra:
+        return rigctld_action("disable")
+    if cmd == "rigctld-remove" and not extra:
+        return rigctld_action("remove")
     print(f"The PacketBeam helper does not support the command {_clean_error(cmd)!r} with these arguments. "
           "Use the dashboard, or reinstall PacketBeam if the dashboard and helper versions differ.", file=sys.stderr)
     return 2

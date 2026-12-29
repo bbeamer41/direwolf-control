@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.5.0 - 2026-12-29
+
+Hamlib support.
+
+- **PTT over CAT.** The Audio page and the setup wizard's PTT step have a new choice, **Radio CAT via Hamlib**. It writes Dire Wolf's `PTT RIG` line, either `PTT RIG 2 localhost:4532` to key through a running rigctld, or `PTT RIG <model> <CAT device> [baud]` to let Dire Wolf talk to the radio's CAT port directly. This suits radios such as an Icom IC-7300 on USB that have no RTS line for PTT.
+- **Configuration checks.** The editor checks `PTT RIG` lines: the model must be a Hamlib number (or `AUTO`), model 2 needs `host:port`, the baud rate must be a number, and extra values are reported. Before starting Dire Wolf, the dashboard refuses with an explanation if the configuration uses `PTT RIG` but Dire Wolf was built without Hamlib, or if it uses rigctld and nothing is listening on port 4532.
+- **Radio control (Hamlib).** A new optional section on the Status page lets you search the radios Hamlib supports, pick the CAT serial device (listed by name, never opened) and the baud rate. **Create or update service** writes a rigctld systemd service that is stopped and disabled. Start, stop, start at boot, and remove are separate buttons, each with a confirmation. The service runs as the `packetbeam-rig` account, gets serial port access only while it runs, and listens on 127.0.0.1 port 4532 only. The section explains the security tradeoff, because rigctld has no password, and warns that only one program can use a serial port at a time, such as a radio launcher.
+- **Frequency display and set.** When rigctld is running, the Status page shows the radio's frequency, mode, and PTT state. **Set frequency** asks for confirmation. PacketBeam never sends a command that keys the radio through Hamlib.
+- **Wizard.** Adds the Hamlib PTT choice and an optional Radio control step. Finishing the wizard only saves the radio control choices; it does not create or start rigctld.
+- **Installer.** Installs the Hamlib tools (`libhamlib-utils`) if missing, unless you pass `--no-hamlib`, and creates the `packetbeam-rig` account. It never creates, starts, or enables rigctld. The uninstaller removes the rigctld service if it was created.
+- **Docs.** New guide: [Radio control with Hamlib](docs/radio-control-hamlib.md), including the Kenwood TM-D700 with a Digirig on the data jack and a CAT cable on the COM port.
+- Upgrading keeps existing settings, passwords, AI connections, and packet engine choices, and does not start or restart Dire Wolf or LinBPQ.
+
+## 0.4.16 - 2026-12-29
+
+- Full deep pass: readable link colors on the dark theme, a single swipeable menu on phones, correct BBS status for a serial KISS TNC, AI helper reads LinBPQ logs in built-in TNC mode, and clearer messages.
+
+## 0.4.15 - 2026-12-29
+
+- Packet engine choice: Dire Wolf with a sound card, the radio's own TNC over serial, or monitor only, with a TM-D700 preset.
+
 ## 0.4.14 - 2026-12-29
 
 - Fixed the setup wizard and **Generate starter config** leaving out `ADEVICE` when no sound device was chosen. Dire Wolf then used the default sound device, which on most desktops goes through PipeWire or PulseAudio. The Dire Wolf service cannot reach that sound server, so it stopped with "Could not open audio device default for input" and showed as failed. This happened on bbeamalien. When no device is chosen, PacketBeam now uses the detected Digirig, or otherwise the first recording device that is not an HDMI output.

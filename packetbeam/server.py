@@ -27,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import ai, ax25, bbs, cloud_ai, conf, devices, engine, errors, responder, system
+from . import ai, ax25, bbs, cloud_ai, conf, devices, engine, errors, hamlib, responder, system
 from .auth import (DEFAULT_PASSWORD, RateLimit, Sessions, callsign_names,
                    hash_password, load_env, password_problem, verify_password, write_env)
 
@@ -127,7 +127,7 @@ def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 
 class Handler(BaseHTTPRequestHandler):
     """Handle browser and API requests for one connection."""
-    server_version = "PacketBeam/0.4.16"
+    server_version = "PacketBeam/0.5.0"
     sys_version = ""
     timeout = 30
 
@@ -335,6 +335,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/engine":
             self._json(engine_payload())
             return
+        if path == "/api/hamlib":
+            self._json(hamlib_payload())
+            return
+        if path == "/api/hamlib/radio":
+            self._json(hamlib.read_radio())
+            return
         if path == "/api/linbpq":
             self._json(linbpq_payload())
             return
@@ -407,6 +413,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/engine/enter-kiss":
             self._engine_enter_kiss(data)
+            return
+        if path == "/api/hamlib/settings":
+            self._hamlib_settings(data)
+            return
+        if path == "/api/hamlib/service":
+            self._hamlib_service(data)
+            return
+        if path == "/api/hamlib/frequency":
+            self._hamlib_frequency(data)
             return
         if path == "/api/service":
             self._service(data)
@@ -2035,7 +2050,11 @@ def start_problem() -> str:
     problem = devices.audio_problem(text, system.alsa_devices())
     if problem:
         return problem
-    return devices.ptt_problem(text)
+    problem = devices.ptt_problem(text)
+    if problem:
+        return problem
+    supported, support_message = hamlib.direwolf_hamlib_support()
+    return devices.ptt_rig_problem(text, supported, support_message)
 
 
 def serial_warning() -> str:
@@ -2071,6 +2090,123 @@ def wait_for_start_failure(seconds: float = 6.0) -> str:
         if time.monotonic() >= deadline:
             return ""
         time.sleep(0.5)
+
+    def _hamlib_settings(self, data: dict) -> None:
+        """Save radio control settings. Does not create, start, or contact rigctld."""
+        models, _problem = hamlib.list_models()
+        try:
+            hamlib.save_settings(STATE_DIR, data, models or None)
+        except hamlib.HamlibError as exc:
+            self._json({"error": str(exc)}, 400)
+            return
+        except OSError as exc:
+            self._json({"error": errors.describe(f"Could not save the radio control settings in {STATE_DIR}", exc, errors.LOG_HINT)}, 500)
+            return
+        payload = hamlib_payload()
+        payload["ok"] = True
+        payload["message"] = "Radio control settings saved. Nothing was started, and no serial port was opened."
+        if payload["service"]["created"]:
+            payload["message"] += " The radio control service still uses its previous settings until you update it with Create or update service."
+        self._json(payload)
+
+    def _hamlib_service(self, data: dict) -> None:
+        """Create, start, stop, enable, disable, or remove the rigctld service on explicit request."""
+        action = str(data.get("action", ""))
+        if action not in {"create", "start", "stop", "enable", "disable", "remove"}:
+            self._json({"error": "Unknown radio control action. Use create, start, stop, enable, disable, or remove."}, 400)
+            return
+        if data.get("confirm") is not True:
+            self._json({"error": f"Confirm the {action} action for the radio control service first."}, 400)
+            return
+        if action == "create":
+            saved = hamlib.load_settings(STATE_DIR)
+            if not saved["model"]:
+                self._json({"error": "Choose a radio model and save the radio control settings before creating the service."}, 400)
+                return
+            if not saved["device"]:
+                self._json({"error": "Choose the CAT serial device and save the radio control settings before creating the service."}, 400)
+                return
+            if not hamlib.rigctld_path():
+                self._json({"error": "Cannot create the radio control service: rigctld is not installed. " + hamlib.INSTALL_HINT + "."}, 409)
+                return
+            ok, msg = engine.device_status(saved["device"]) if saved["device"].startswith("/dev/") else (True, "")
+            if not ok:
+                self._json({"error": "Cannot create the radio control service: " + msg}, 409)
+                return
+            proc = system.helper("rigctld-create", input_text=json.dumps(saved), timeout=30)
+        else:
+            proc = system.helper("rigctld-" + action, timeout=40)
+        if proc.returncode != 0:
+            self._json({"error": system._failure(proc, f"Could not {action} the radio control service")}, 500)
+            return
+        payload = hamlib_payload()
+        payload["ok"] = True
+        messages = {
+            "create": "Radio control service created. It is stopped and disabled, and will not start until you press Start.",
+            "start": "Radio control service started. rigctld now holds the CAT serial port.",
+            "stop": "Radio control service stopped. The CAT serial port is free again.",
+            "enable": "Radio control service will start at boot.",
+            "disable": "Radio control service will not start at boot.",
+            "remove": "Radio control service removed.",
+        }
+        payload["message"] = messages[action]
+        self._json(payload)
+
+    def _hamlib_frequency(self, data: dict) -> None:
+        """Set the radio frequency through rigctld after confirmation. Never keys the radio."""
+        if data.get("confirm") is not True:
+            self._json({"error": "Confirm the new frequency first. Nothing was changed."}, 400)
+            return
+        try:
+            hz = hamlib.parse_frequency(data.get("frequency"))
+        except hamlib.HamlibError as exc:
+            self._json({"error": str(exc)}, 400)
+            return
+        ok, message = hamlib.set_frequency(hz)
+        radio = hamlib.read_radio()
+        self._json({"ok": ok, "message": message if ok else "", "error": "" if ok else message, "radio": radio}, 200 if ok else 502)
+
+
+def hamlib_payload() -> dict:
+    """Describe Hamlib availability, saved radio control settings, and the rigctld service."""
+    saved = hamlib.load_settings(STATE_DIR)
+    models, models_problem = hamlib.list_models()
+    supported, support_message = hamlib.direwolf_hamlib_support()
+    service = hamlib.unit_state()
+    listeners = hamlib.port_listeners()
+    dev_ok, dev_msg = hamlib.device_status(saved["device"]) if saved["device"] else (False, "No CAT serial device is selected.")
+    model_label = ""
+    for m in models:
+        if m["id"] == saved["model"]:
+            model_label = m["label"]
+    radio = hamlib.read_radio() if (service["running"] or listeners) else {"reachable": False, "error": ""}
+    port_note = ""
+    if listeners and not service["running"]:
+        port_note = (f"TCP port {hamlib.RIGCTLD_PORT} is already used by another program ({', '.join(listeners)}). "
+                     "If that is a rigctld you started yourself, PacketBeam can read it, but it will not create its own service on this port.")
+    return {
+        "settings": saved,
+        "model_label": model_label,
+        "models": models,
+        "models_problem": models_problem,
+        "hamlib_tools_installed": bool(hamlib.rigctl_path() and hamlib.rigctld_path()),
+        "hamlib_version": hamlib.hamlib_version(),
+        "install_hint": hamlib.INSTALL_HINT,
+        "direwolf_hamlib": supported,
+        "direwolf_hamlib_message": support_message,
+        "serial_devices": system.serial_candidates(),
+        "baud_rates": list(hamlib.BAUD_RATES),
+        "device_present": dev_ok,
+        "device_note": dev_msg,
+        "service": service,
+        "port_listeners": listeners,
+        "port_note": port_note,
+        "radio": radio,
+        "port_sharing_warning": hamlib.PORT_SHARING_WARNING,
+        "security_note": hamlib.SECURITY_NOTE,
+        "tm_d700_note": hamlib.TM_D700_NOTE,
+    }
+
 
 def engine_payload() -> dict:
     """Return the saved packet engine settings, presets, and serial device list (never opening any port)."""

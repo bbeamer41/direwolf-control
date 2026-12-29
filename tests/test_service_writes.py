@@ -118,12 +118,14 @@ class InstalledUnitTests(unittest.TestCase):
 
         self.assertTrue(covered(conf, self.writable),
                         f"{conf} is not covered by ReadWritePaths")
+        self.assertTrue(covered(Path("/etc/systemd/system"), self.writable),
+                        "The radio control service file directory is not covered by ReadWritePaths")
         if not covered(conf.parent, self.writable):
             self.assertTrue(callable(getattr(h, "_write_conf_in_protected_dir", None)))
 
     def test_helper_path_constants_are_all_accounted_for(self):
         h = self.helper
-        known = {"ENV", "BACKUPS", "BPQ_CONF", "BPQ_PROPOSED"}
+        known = {"ENV", "BACKUPS", "BPQ_CONF", "BPQ_PROPOSED", "RIGCTLD_UNIT_PATH"}
         constants = {name for name, value in vars(h).items()
                      if name.isupper() and isinstance(value, Path)}
         self.assertEqual(constants, known,

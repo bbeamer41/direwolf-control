@@ -19,7 +19,7 @@ sudo ./install.sh
 
 The installer installs PacketBeam, and it also installs Dire Wolf and LinBPQ if they are missing. Dire Wolf and LinBPQ installed this way are left stopped and disabled. The installer does not create `/etc/direwolf.conf` or `bpq32.cfg`; the setup wizard prepares those. Software that is already installed is left as it is, including a running Dire Wolf.
 
-Use `--no-direwolf` or `--no-linbpq` to skip either one. Use `--port N` to choose the dashboard port.
+Use `--no-direwolf`, `--no-linbpq`, or `--no-hamlib` to skip Dire Wolf, LinBPQ, or the optional Hamlib radio control tools. Use `--port N` to choose the dashboard port.
 
 Then:
 
@@ -71,6 +71,7 @@ Use `sudo ./install.sh --port 8766` to choose the dashboard port. An upgrade kee
 | [On-air AI responder](docs/on-air-responder.md) | Short AI replies to APRS messages received over the radio, dry-run first |
 | [BBS station with LinBPQ](docs/bbs-linbpq.md) | Packet node, BBS, chat, LinBPQ config editor, and link tools |
 | [Supervised on-air test](docs/on-air-test.md) | Guided pre-flight checklist before your first transmit test |
+| [Radio control with Hamlib](docs/radio-control-hamlib.md) | PTT over CAT, the optional rigctld service, frequency display, and the TM-D700 + Digirig + CAT layout |
 | [Glossary](docs/glossary.md) | Terms explained |
 
 | For administrators and developers | |

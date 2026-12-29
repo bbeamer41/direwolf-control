@@ -24,6 +24,8 @@ ReadWritePaths=/etc/packetbeam
 ReadWritePaths=/var/lib/packetbeam
 ReadWritePaths=-/etc/direwolf.conf
 ReadWritePaths=-/opt/linbpq
+# Only the PacketBeam rigctld unit file, which the helper creates when the user asks.
+ReadWritePaths=-/etc/systemd/system
 ProtectHome=yes
 PrivateTmp=yes
 ProtectKernelTunables=yes

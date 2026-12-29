@@ -100,6 +100,57 @@
         </div>
         <p class="help">Start, stop, and restart ask for confirmation because starting Dire Wolf can key the radio if a beacon, digipeater, or transmit setting is enabled. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/using-the-dashboard.md#start-stop-and-restart" target="_blank" rel="noopener noreferrer">Learn more</a></p>
       </div>
+      <div class="card" id="hamlib-card">
+        <h2>Radio control (Hamlib)</h2>
+        <p class="muted">Optional. Hamlib lets PacketBeam read the radio's frequency, mode, and PTT state through a small local service called rigctld, and set the frequency when you ask. It is off until you set it up. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/radio-control-hamlib.md" target="_blank" rel="noopener noreferrer">Radio control with Hamlib guide</a></p>
+        <div id="hamlib-tools-notice" class="banner hidden" role="status"></div>
+        <div id="hamlib-dw-notice" class="banner hidden" role="status"></div>
+        <div class="grid" id="hamlib-radio-grid"></div>
+        <p id="hamlib-radio-note" class="help"></p>
+        <div class="grid mt-07" id="hamlib-freq-row">
+          <div>
+            <label for="hamlib-freq">Set frequency (MHz, for example 144.390)</label>
+            <input id="hamlib-freq" inputmode="decimal" placeholder="144.390">
+          </div>
+          <div class="row hamlib-freq-btn"><button type="button" class="secondary" id="hamlib-set-freq">Set frequency…</button></div>
+        </div>
+        <p id="hamlib-freq-result" class="help" role="status"></p>
+        <details class="mt-07" id="hamlib-setup">
+          <summary>Set up radio control</summary>
+          <div class="grid mt-07">
+            <div>
+              <label for="hamlib-search">Search radio models</label>
+              <input id="hamlib-search" placeholder="For example TM-D700 or Icom">
+              <label for="hamlib-model" class="mt-07">Radio model</label>
+              <select id="hamlib-model" size="6"></select>
+            </div>
+            <div>
+              <label for="hamlib-device">CAT serial device</label>
+              <select id="hamlib-device"></select>
+              <p class="help">Listed from /dev/serial/by-id and /dev/ttyUSB* without opening any port.</p>
+              <label for="hamlib-baud">CAT baud rate</label>
+              <select id="hamlib-baud"></select>
+            </div>
+          </div>
+          <p id="hamlib-device-note" class="help"></p>
+          <p id="hamlib-port-warning" class="ai-notice"></p>
+          <p id="hamlib-tmd700-note" class="ai-notice"></p>
+          <div class="row mt-07">
+            <button type="button" id="hamlib-save">Save radio control settings</button>
+            <button type="button" class="secondary" id="hamlib-create">Create or update service…</button>
+          </div>
+          <p class="help">Creating the service writes a stopped, disabled systemd service for rigctld. It does not start it.</p>
+          <div class="row mt-07">
+            <button type="button" class="secondary" id="hamlib-start">Start</button>
+            <button type="button" class="secondary" id="hamlib-stop">Stop</button>
+            <button type="button" class="secondary" id="hamlib-enable">Start at boot</button>
+            <button type="button" class="secondary" id="hamlib-disable">Don't start at boot</button>
+            <button type="button" class="secondary" id="hamlib-remove">Remove service…</button>
+          </div>
+          <p id="hamlib-result" class="help" role="status"></p>
+          <details class="mt-07"><summary>Security note</summary><p id="hamlib-security" class="help"></p></details>
+        </details>
+      </div>
       <div class="card">
         <h2>LinBPQ</h2>
         <p id="bpq-summary" class="muted"></p>
@@ -148,6 +199,19 @@
         <div class="grid">
           <div><label for="adevice">Receive/transmit audio device (ADEVICE)</label><select id="adevice"></select><p class="help">ADEVICE names the sound card. The Digirig is the C-Media USB audio device, not the computer's built-in card. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/hardware-digirig.md#sound-card" target="_blank" rel="noopener noreferrer">Learn more</a></p></div>
           <div><label for="ptt">Push-to-talk (PTT)</label><select id="ptt"></select><p class="help">PTT is how the radio is keyed. Digirig normally uses RTS on its serial port. This page only lists the device name. <a href="https://github.com/bbeamer41/packetbeam/blob/main/docs/hardware-digirig.md#ptt-options" target="_blank" rel="noopener noreferrer">Learn more</a></p></div>
+          <div id="ptt-cat" class="hidden mt-07">
+            <label for="ptt-cat-conn">CAT connection</label>
+            <select id="ptt-cat-conn"><option value="rigctld">Through rigctld (PTT RIG 2 localhost:4532)</option><option value="serial">Directly on the CAT serial port</option></select>
+            <div id="ptt-cat-serial">
+              <label for="ptt-cat-search">Search radio models</label><input id="ptt-cat-search" placeholder="For example IC-7300">
+              <label for="ptt-cat-model">Radio model</label><select id="ptt-cat-model" size="5"></select>
+              <label for="ptt-cat-device">CAT serial device</label><select id="ptt-cat-device"></select>
+              <label for="ptt-cat-baud">CAT baud rate (optional)</label><select id="ptt-cat-baud"></select>
+            </div>
+            <p class="help">Line to use: <code id="ptt-cat-line"></code></p>
+            <p id="ptt-cat-note" class="ai-notice"></p>
+          </div>
+
         </div>
         <div class="row mt-08"><button type="button" id="audio-apply">Put selection in the editor</button></div>
         <h3>Receive level</h3>

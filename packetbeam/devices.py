@@ -135,3 +135,32 @@ def ptt_serial_warning(text: str) -> str:
 def has_active_ptt(text: str) -> bool:
     """True when direwolf.conf has an uncommented PTT line with a method."""
     return any(item["args"] for item in conf.active_directives(text or "").get("PTT", []))
+
+
+def ptt_rig_lines(text: str) -> list[list[str]]:
+    """Return the arguments of active PTT RIG (Hamlib) lines."""
+    return [item["args"] for item in conf.active_directives(text or "").get("PTT", [])
+            if item["args"] and item["args"][0].upper() == "RIG"]
+
+
+def ptt_rig_problem(text: str, hamlib_supported: bool | None, support_message: str = "") -> str:
+    """Explain why a PTT RIG line would stop Dire Wolf from starting, or return an empty string."""
+    lines = ptt_rig_lines(text)
+    if not lines:
+        return ""
+    if hamlib_supported is False:
+        return "direwolf.conf uses PTT RIG (radio CAT via Hamlib). " + support_message
+    for args in lines:
+        if len(args) >= 3 and args[1] == "2":
+            host, _, port = args[2].rpartition(":")
+            host = host.strip("[]").lower()
+            if host in {"localhost", "127.0.0.1", "::1"} and port.isdigit():
+                import socket
+                try:
+                    with socket.create_connection(("127.0.0.1" if host == "localhost" else host, int(port)), timeout=1.0):
+                        pass
+                except OSError:
+                    return (f"direwolf.conf uses PTT RIG 2 {args[2]}, but nothing is listening on port {port} of this computer. "
+                            "Dire Wolf needs rigctld running there to key the radio. Start the radio control service in the "
+                            "Radio control (Hamlib) section on the Status page, or change the PTT line.")
+    return ""

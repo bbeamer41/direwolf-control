@@ -118,6 +118,57 @@ def _port_ok(value: str) -> bool:
     return 0 <= port <= 65535
 
 
+def _check_ptt_rig(number: int, args: list[str]) -> list[Issue]:
+    """Validate Dire Wolf's Hamlib PTT syntax: PTT RIG <model|AUTO> <device|host:port> [baud].
+
+    Dire Wolf 1.8.1 requires a rig number, not a name. Model 2 (Hamlib NET rigctl)
+    takes host:port, such as localhost:4532, to use a running rigctld.
+    """
+    issues: list[Issue] = []
+    if args[0].upper() != "RIG":
+        return issues
+    usage = "Use PTT RIG <model number> <serial device> [baud], or PTT RIG 2 localhost:4532 to use rigctld."
+    if len(args) < 3:
+        issues.append(Issue(number, "error", "PTT RIG needs a Hamlib model number and a device. " + usage))
+        return issues
+    model = args[1]
+    if model.upper() != "AUTO" and not model.isdigit():
+        issues.append(Issue(
+            number, "error",
+            f"PTT RIG needs a Hamlib model number, not a name ({model}). "
+            "For example, 3073 is the Icom IC-7300 and 2 means rigctld. " + usage,
+        ))
+    elif model.isdigit() and not 1 <= int(model) <= 9999:
+        issues.append(Issue(number, "error", f"PTT RIG model number {model} is outside the range 1 to 9999. " + usage))
+    device = args[2]
+    if model == "2":
+        match = re.fullmatch(r"(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9.-]+):([0-9]{1,5})", device)
+        if not match:
+            issues.append(Issue(
+                number, "error",
+                f"PTT RIG 2 connects to rigctld, so the device must be host:port, for example localhost:4532, not {device}.",
+            ))
+        elif not 1 <= int(match.group(2)) <= 65535:
+            issues.append(Issue(number, "error", f"PTT RIG 2 port {match.group(2)} is not a TCP port from 1 to 65535."))
+        else:
+            host = match.group(1).strip("[]").lower()
+            if host not in {"localhost", "127.0.0.1", "::1"}:
+                issues.append(Issue(
+                    number, "warning",
+                    f"PTT RIG 2 points to rigctld on {host}, not this computer. PacketBeam's own rigctld service listens only on 127.0.0.1.",
+                ))
+    elif not device.startswith("/dev/"):
+        issues.append(Issue(
+            number, "warning",
+            f"PTT RIG device {device} is not a path under /dev/. Use the radio's CAT serial device, for example /dev/serial/by-id/..., or PTT RIG 2 localhost:4532 for rigctld.",
+        ))
+    if len(args) > 3 and not args[3].isdigit():
+        issues.append(Issue(number, "error", f"PTT RIG baud rate {args[3]} is not a number, for example 19200."))
+    if len(args) > 4:
+        issues.append(Issue(number, "error", f"PTT RIG has an unexpected extra value {args[4]}. " + usage))
+    return issues
+
+
 def validate(text: str) -> list[Issue]:
     """Check configuration text without running Dire Wolf or writing files.
 
@@ -178,6 +229,8 @@ def validate(text: str) -> list[Issue]:
         elif d == "PTT":
             if not args:
                 issues.append(Issue(item.number, "error", "PTT needs a method, for example PTT /dev/ttyUSB0 RTS."))
+            else:
+                issues.extend(_check_ptt_rig(item.number, args))
         elif d == "IGLOGIN":
             if len(args) < 2:
                 issues.append(Issue(item.number, "error", "IGLOGIN needs a callsign and an APRS-IS passcode."))

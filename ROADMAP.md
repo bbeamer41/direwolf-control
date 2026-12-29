@@ -25,12 +25,15 @@ Each milestone ships as its own GitHub release, with docs updated in the same re
 - **v0.4.7**: first-run setup wizard fixes, a starter configuration when none exists, and a notice when Dire Wolf is not installed.
 - **v0.4.8–v0.4.14**: installer installs Dire Wolf and LinBPQ (stopped and disabled), clearer errors everywhere, backup preview fix and permission self-test, multiple OpenAI-compatible AI connections (OpenAI, Grok, OpenRouter, custom), and Dire Wolf audio/PTT preflight checks.
 - **v0.4.15**: per-machine Packet engine setting (Dire Wolf, Radio's built-in KISS TNC over serial, or None / monitor only), LinBPQ serial KISS port generation and validation, and built-in TNC guide.
+- **v0.4.16**: full deep pass over the code added since 0.4.5, with phone and desktop layout fixes.
 
-## v0.5.0: Hamlib support
+## Done in v0.5.0: Hamlib support
 
-- PTT over CAT via Dire Wolf's `PTT RIG` directive.
-- `rigctld` integration for live frequency display and frequency setting from the dashboard.
-- Starting with the Kenwood TM-D700 + Digirig setup, where the Digirig handles audio and PTT and the DTech USB-serial adapter handles CAT control.
+- PTT over CAT via Dire Wolf's `PTT RIG` directive, as a PTT choice on the Audio page and in the wizard, with validation and a check of whether Dire Wolf was built with Hamlib.
+- Optional Radio control (Hamlib) section: searchable radio model list, CAT device and baud rate, and a rigctld systemd service that is created only on request and stays stopped and disabled.
+- Live frequency, mode, and PTT state on the Status page, and a confirmed Set frequency action. PacketBeam never keys the radio through Hamlib.
+- Optional Hamlib tools install (`--no-hamlib` skips it) and the [Radio control with Hamlib](docs/radio-control-hamlib.md) guide, including the Kenwood TM-D700 + Digirig + CAT cable layout.
+- Live radio control testing on the TM-D700 waits for the station owner.
 
 ## v0.6: AI on the BBS
 
@@ -63,4 +66,4 @@ There is no 1.0 until the full station works on the Raspberry Pi, is fully secur
 
 ## Later: hardware TNC mode
 
-- Support radios that have a built-in KISS TNC, such as the Kenwood TM-D700 connected over serial, as an alternative to Dire Wolf. PacketBeam would talk to the radio's own TNC instead of using a sound card. This is not built yet.
+- Support radios that have a built-in KISS TNC, such as the Kenwood TM-D700 connected over serial, as an alternative to Dire Wolf. PacketBeam would talk to the radio's own TNC instead of using a sound card. This was built in v0.4.15 as the Radio's built-in TNC packet engine.

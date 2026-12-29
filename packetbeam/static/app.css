@@ -113,3 +113,4 @@ td.result-skipped { color: var(--muted); }
 
 nav button.nav-dim { opacity: 0.55; }
 nav button.nav-dim.active, nav button.nav-dim:hover { opacity: 1; }
+.hamlib-freq-btn { align-items: flex-end; }

@@ -48,6 +48,7 @@ SUDOERS_DIR="${PREFIX}/etc/sudoers.d"
 PORT_ARG=""
 NO_DIREWOLF=0
 NO_LINBPQ=0
+NO_HAMLIB=0
 UPGRADE_LINBPQ=0
 LINBPQ_SHA256=""
 usage() {
@@ -55,6 +56,7 @@ usage() {
   echo "  --port N   Listen on TCP port N (1-65535). On upgrade, the saved port is kept unless --port is given."
   echo "  --no-direwolf       Do not install Dire Wolf."
   echo "  --no-linbpq         Do not install LinBPQ."
+  echo "  --no-hamlib         Do not install the Hamlib radio control tools (libhamlib-utils)."
   echo "  --upgrade-linbpq    Replace an existing LinBPQ binary with the pinned download."
   echo "  --linbpq-sha256 H   Expected SHA-256 of the LinBPQ download, for an architecture without a pin."
 }
@@ -67,6 +69,10 @@ while [ "$#" -gt 0 ]; do
       ;;
     --no-linbpq)
       NO_LINBPQ=1
+      shift
+      ;;
+    --no-hamlib)
+      NO_HAMLIB=1
       shift
       ;;
     --upgrade-linbpq)
@@ -617,6 +623,49 @@ install_linbpq() {
   fi
 }
 
+install_hamlib() {
+  # Hamlib tools (rigctl, rigctld) are optional. Installing the package does not
+  # start anything or touch a radio. The rigctld service is created only when the
+  # station owner asks for it in the dashboard, and is never started here.
+  if [ -z "$PREFIX" ] && ! id packetbeam-rig >/dev/null 2>&1; then
+    useradd --system --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin packetbeam-rig || \
+      echo "Could not create the packetbeam-rig service account. Radio control cannot create its service until it exists." >&2
+  fi
+  if [ "$NO_HAMLIB" -eq 1 ]; then
+    HAMLIB_STATE="skipped (--no-hamlib)"
+    return 0
+  fi
+  if command -v rigctld >/dev/null 2>&1; then
+    HAMLIB_STATE="already present, untouched"
+  elif ! command -v apt-get >/dev/null 2>&1; then
+    HAMLIB_STATE="not installed: apt-get was not found. Install the Hamlib tools yourself if you want radio control."
+    return 0
+  else
+    local policy="${PREFIX}/usr/sbin/policy-rc.d"
+    local policy_created=0
+    if [ ! -e "$policy" ]; then
+      mkdir -p "$(dirname "$policy")"
+      printf '#!/bin/sh\nexit 101\n' > "$policy"
+      chmod 0755 "$policy"
+      policy_created=1
+    fi
+    local apt_rc=0
+    echo "Installing the Hamlib radio control tools with apt..."
+    DEBIAN_FRONTEND=noninteractive apt-get install -y libhamlib-utils || apt_rc=$?
+    if [ "$apt_rc" -ne 0 ]; then
+      apt_rc=0
+      DEBIAN_FRONTEND=noninteractive apt-get update || true
+      DEBIAN_FRONTEND=noninteractive apt-get install -y libhamlib-utils || apt_rc=$?
+    fi
+    if [ "$policy_created" -eq 1 ]; then rm -f "$policy"; fi
+    if command -v rigctld >/dev/null 2>&1; then
+      HAMLIB_STATE="installed (optional; nothing started)"
+    else
+      HAMLIB_STATE="not installed: apt-get could not install libhamlib-utils (exit code ${apt_rc}). PacketBeam works without it. To add radio control later: sudo apt install libhamlib-utils"
+    fi
+  fi
+}
+
 systemctl daemon-reload
 systemctl enable packetbeam.service
 if ! systemctl restart packetbeam.service; then
@@ -629,9 +678,11 @@ systemctl --no-pager --full status packetbeam.service || true
 if [ -n "$PREFIX" ] && [ "${PACKETBEAM_TEST_RADIO:-}" != "1" ]; then
   DW_STATE="skipped (test prefix)"
   BPQ_STATE="skipped (test prefix)"
+  HAMLIB_STATE="skipped (test prefix)"
 else
   install_direwolf
   install_linbpq
+  install_hamlib
 fi
 
 SELFTEST_RC=0
@@ -667,6 +718,7 @@ echo "Summary:"
 echo "  PacketBeam: installed, dashboard service restarted"
 echo "  Dire Wolf:  $DW_STATE"
 echo "  LinBPQ:     $BPQ_STATE"
+echo "  Hamlib:     ${HAMLIB_STATE:-not checked}"
 if [ "$SELFTEST_RC" -ne 0 ]; then
   echo "PacketBeam's permission self-test failed with exit code $SELFTEST_RC. The dashboard is installed, but some of its controls will not work." >&2
   echo "See the FAIL lines above, then run sudo packetbeam self-test to check again." >&2

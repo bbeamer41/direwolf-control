@@ -280,6 +280,7 @@ async function refreshStatus() {
   $("status-grid").innerHTML = items.map(([k, v]) => '<div class="stat"><span class="muted">' + escapeHtml(k) + "</span><b>" + escapeHtml(v) + "</b></div>").join("");
   $("send-go").disabled = mode !== "direwolf" || !data.running || !$("send-auth").checked;
   refreshLinbpq();
+  loadHamlib(false);
   document.querySelectorAll("[data-action]").forEach((btn) => {
     if (mode !== "direwolf") {
       // Allow Stop only if Dire Wolf happens to still be running; disable Start/Restart.
@@ -389,8 +390,23 @@ async function loadAudio() {
   const serial = data.serial || [];
   const pttOptions = serial.map((s) => '<option value="' + escapeHtml(s.path + " RTS") + '">' + escapeHtml(s.path + " RTS") + "</option>");
   pttOptions.push('<option value="CM108">CM108 (listed only, not opened)</option>');
+  pttOptions.push('<option value="__cat__">Radio CAT via Hamlib</option>');
   $("ptt").innerHTML = pttOptions.join("");
   if (digi.suggested_ptt) $("ptt").value = digi.suggested_ptt;
+  const currentPtt = ((data.ptt || [])[0] || "").replace(/^PTT\s+/i, "");
+  if (!hamlibState.data) hamlibState.data = await api("/api/hamlib");
+  if (currentPtt.toUpperCase().startsWith("RIG ")) {
+    const parts = currentPtt.split(/\s+/);
+    hamlibState.cat.conn = parts[1] === "2" ? "rigctld" : "serial";
+    if (parts[1] !== "2") {
+      hamlibState.cat.model = parts[1] || "";
+      hamlibState.cat.device = parts[2] || "";
+      hamlibState.cat.baud = parts[3] || "";
+    }
+  }
+  addCatOption($("ptt"), currentPtt);
+  fillCatFields("");
+  $("ptt-cat").classList.toggle("hidden", $("ptt").value !== "__cat__");
   $("audio-raw").textContent = [
     "Capture:", data.audio ? data.audio.capture_raw : "",
     "Playback:", data.audio ? data.audio.playback_raw : "",
@@ -525,13 +541,14 @@ const WIZ_LABELS = {
   audio: "Audio",
   ptt: "PTT",
   serial_tnc: "Serial TNC",
+  radio: "Radio control",
   bbs: "BBS station",
   review: "Review",
 };
 function wizardStepsFor(mode) {
-  if (mode === "serial_tnc") return ["callsign", "engine", "serial_tnc", "bbs", "review"];
-  if (mode === "none") return ["callsign", "engine", "review"];
-  return ["callsign", "engine", "audio", "ptt", "bbs", "review"];
+  if (mode === "serial_tnc") return ["callsign", "engine", "serial_tnc", "radio", "bbs", "review"];
+  if (mode === "none") return ["callsign", "engine", "radio", "review"];
+  return ["callsign", "engine", "audio", "ptt", "radio", "bbs", "review"];
 }
 function wizardStepKey() {
   const steps = wizardStepsFor(state.wizEngine || "direwolf");
@@ -620,12 +637,65 @@ function renderWizard() {
     const fresh = missingConfig();
     body.innerHTML = "<p>Choose how the radio is keyed. For a Digirig, RTS on the CP210x serial port is the usual choice. This wizard does not open that port.</p>"
       + (fresh ? "<p class='help'>The starter configuration leaves PTT out unless you choose one here, so Dire Wolf cannot key the radio. You can add PTT later.</p>" : "")
-      + "<label for='wiz-ptt'>PTT</label><select id='wiz-ptt'></select>" + helpLine("PTT");
+      + "<label for='wiz-ptt'>PTT</label><select id='wiz-ptt'></select>" + helpLine("PTT")
+      + '<div id="wiz-ptt-cat" class="hidden mt-07">'
+      + '<label for="wiz-ptt-cat-conn">CAT connection</label><select id="wiz-ptt-cat-conn"><option value="rigctld">Through rigctld (PTT RIG 2 localhost:4532)</option><option value="serial">Directly on the CAT serial port</option></select>'
+      + '<div id="wiz-ptt-cat-serial"><label for="wiz-ptt-cat-search">Search radio models</label><input id="wiz-ptt-cat-search" placeholder="For example IC-7300">'
+      + '<label for="wiz-ptt-cat-model">Radio model</label><select id="wiz-ptt-cat-model" size="5"></select>'
+      + '<label for="wiz-ptt-cat-device">CAT serial device</label><select id="wiz-ptt-cat-device"></select>'
+      + '<label for="wiz-ptt-cat-baud">CAT baud rate (optional)</label><select id="wiz-ptt-cat-baud"></select></div>'
+      + '<p class="help">Line to use: <code id="wiz-ptt-cat-line"></code></p><p id="wiz-ptt-cat-note" class="ai-notice"></p></div>'
+      + '<p class="help">Radio CAT via Hamlib suits radios that are keyed by CAT commands, such as an Icom IC-7300 over USB. A Digirig normally uses RTS instead.</p>';
     loadAudio().then(() => {
       if (!$("wiz-ptt")) return;
       $("wiz-ptt").innerHTML = (fresh ? "<option value=''>No PTT (receive only)</option>" : "") + $("ptt").innerHTML;
+      const chosen = state.wizPtt || "";
       if (fresh && !state.wizPttTouched) $("wiz-ptt").value = "";
-      else $("wiz-ptt").value = state.wizPtt || (fresh ? "" : $("ptt").value);
+      else if (chosen.startsWith("RIG ")) {
+        const parts = chosen.split(/\s+/);
+        hamlibState.cat.conn = parts[1] === "2" ? "rigctld" : "serial";
+        if (parts[1] !== "2") { hamlibState.cat.model = parts[1] || ""; hamlibState.cat.device = parts[2] || ""; hamlibState.cat.baud = parts[3] || ""; }
+        $("wiz-ptt").value = "__cat__";
+      } else $("wiz-ptt").value = chosen || (fresh ? "" : $("ptt").value);
+      fillCatFields("wiz-");
+      wireCat("wiz-", "wiz-ptt");
+      $("wiz-ptt-cat").classList.toggle("hidden", $("wiz-ptt").value !== "__cat__");
+    });
+  } else if (step === "radio") {
+    body.innerHTML = "<p>Optional: radio control with Hamlib. PacketBeam can show the radio's frequency, mode, and PTT state, and set the frequency when you ask. Skip this step if you do not need it.</p>"
+      + '<label><input id="wiz-radio-setup" type="checkbox" class="check-inline"> Set up radio control for this radio</label>'
+      + '<div id="wiz-radio-fields" class="hidden">'
+      + '<label for="wiz-hamlib-search">Search radio models</label><input id="wiz-hamlib-search" placeholder="For example TM-D700">'
+      + '<label for="wiz-hamlib-model">Radio model</label><select id="wiz-hamlib-model" size="5"></select>'
+      + '<label for="wiz-hamlib-device">CAT serial device</label><select id="wiz-hamlib-device"></select>'
+      + '<label for="wiz-hamlib-baud">CAT baud rate</label><select id="wiz-hamlib-baud"></select>'
+      + '<p id="wiz-hamlib-notice" class="banner hidden" role="status"></p>'
+      + "</div>"
+      + '<p class="ai-notice" id="wiz-radio-port"></p>'
+      + "<p class='help'>Finishing the wizard only saves these choices. It does not create or start the rigctld service. You can create it later from Radio control (Hamlib) on the Status page.</p>";
+    api("/api/hamlib").then((data) => {
+      if (!$("wiz-radio-setup")) return;
+      hamlibState.data = data;
+      const saved = data.settings || {};
+      const on = state.wizRadioControl !== undefined ? state.wizRadioControl : !!saved.model;
+      $("wiz-radio-setup").checked = on;
+      $("wiz-radio-fields").classList.toggle("hidden", !on);
+      const model = state.wizHamlibModel || (saved.model ? String(saved.model) : "");
+      $("wiz-hamlib-model").innerHTML = hamlibModelOptions(data.models, "", model, true);
+      $("wiz-hamlib-model").value = model;
+      const dev = state.wizHamlibDevice !== undefined ? state.wizHamlibDevice : (saved.device || "");
+      $("wiz-hamlib-device").innerHTML = hamlibDeviceOptions(data.serial_devices, dev);
+      $("wiz-hamlib-device").value = dev;
+      $("wiz-hamlib-baud").innerHTML = (data.baud_rates || []).map((b) => '<option value="' + b + '">' + b + " baud</option>").join("");
+      $("wiz-hamlib-baud").value = state.wizHamlibBaud || String(saved.baud || 9600);
+      $("wiz-radio-port").textContent = (data.port_sharing_warning || "") + " " + (data.tm_d700_note || "");
+      if (data.models_problem) { $("wiz-hamlib-notice").textContent = data.models_problem; $("wiz-hamlib-notice").classList.remove("hidden"); }
+      $("wiz-radio-setup").addEventListener("change", () => $("wiz-radio-fields").classList.toggle("hidden", !$("wiz-radio-setup").checked));
+      $("wiz-hamlib-search").addEventListener("input", () => {
+        const cur = $("wiz-hamlib-model").value;
+        $("wiz-hamlib-model").innerHTML = hamlibModelOptions(data.models, $("wiz-hamlib-search").value, cur, true);
+        $("wiz-hamlib-model").value = cur;
+      });
     });
   } else if (step === "bbs") {
     renderBbsStep();
@@ -741,7 +811,9 @@ $("backups").addEventListener("click", async (event) => {
 $("audio-apply").addEventListener("click", async () => {
   const lines = {};
   if ($("adevice").value) lines.ADEVICE = ["ADEVICE " + $("adevice").value];
-  if ($("ptt").value) lines.PTT = ["PTT " + $("ptt").value];
+  const pttLine = selectedPtt("ptt", "");
+  if ($("ptt").value === "__cat__" && !pttLine) { banner("Choose a radio model and CAT serial device for Radio CAT via Hamlib, or choose Through rigctld.", "bad"); return; }
+  if (pttLine) lines.PTT = ["PTT " + pttLine];
   const data = await api("/api/forms/preview", { method: "POST", body: JSON.stringify({ lines }) });
   if (data.error) { banner(data.error, "bad"); return; }
   await showProposal(data.content || "");
@@ -812,8 +884,19 @@ $("wiz-next").addEventListener("click", async () => {
   }
   if (step === "audio" && $("wiz-audio")) state.wizAudio = $("wiz-audio").value;
   if (step === "ptt" && $("wiz-ptt")) {
-    if ($("wiz-ptt").value !== state.wizPtt) state.wizPttTouched = true;
-    state.wizPtt = $("wiz-ptt").value;
+    const value = $("wiz-ptt").value === "__cat__" ? selectedPtt("wiz-ptt", "wiz-") : $("wiz-ptt").value;
+    if ($("wiz-ptt").value === "__cat__" && !value) {
+      banner("Choose a radio model and CAT serial device for Radio CAT via Hamlib, or choose Through rigctld.", "bad");
+      return;
+    }
+    if (value !== state.wizPtt) state.wizPttTouched = true;
+    state.wizPtt = value;
+  }
+  if (step === "radio" && $("wiz-radio-setup")) {
+    state.wizRadioControl = $("wiz-radio-setup").checked;
+    state.wizHamlibModel = $("wiz-hamlib-model").value;
+    state.wizHamlibDevice = $("wiz-hamlib-device").value;
+    state.wizHamlibBaud = $("wiz-hamlib-baud").value;
   }
   if (step === "bbs") {
     collectBbs();
@@ -840,6 +923,14 @@ $("wiz-next").addEventListener("click", async () => {
     if (!engSave.ok) {
       banner(engSave.error || "Could not save the packet engine setting.", "bad");
       return;
+    }
+    if (state.wizRadioControl) {
+      const hamlibSave = await api("/api/hamlib/settings", { method: "POST", body: JSON.stringify({
+        model: parseInt(state.wizHamlibModel, 10) || 0,
+        device: state.wizHamlibDevice || "",
+        baud: parseInt(state.wizHamlibBaud, 10) || 9600,
+      }) });
+      if (hamlibSave.error) banner("The radio control settings were not saved: " + hamlibSave.error, "bad");
     }
     if (mode !== "direwolf") {
       await api("/api/wizard/complete", { method: "POST", body: JSON.stringify({}) });
@@ -2024,3 +2115,225 @@ $("test-send").addEventListener("click", async () => {
   $("test-auth").checked = false;
   updateOnairButton();
 });
+
+
+// ---------------------------------------------------------------------------
+// Radio control (Hamlib), v0.5.0
+// ---------------------------------------------------------------------------
+const hamlibState = { data: null, timer: null, filled: false, cat: { conn: "rigctld", model: "", device: "", baud: "" } };
+
+function hamlibModelOptions(models, search, selected, includeEmpty) {
+  const q = (search || "").trim().toLowerCase();
+  const words = q.split(/\s+/).filter(Boolean);
+  let list = (models || []).filter((m) => {
+    const text = (m.id + " " + m.manufacturer + " " + m.model).toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
+  if (selected && !list.some((m) => String(m.id) === String(selected))) {
+    const keep = (models || []).find((m) => String(m.id) === String(selected));
+    if (keep) list = [keep].concat(list);
+  }
+  return (includeEmpty ? '<option value="">Choose a radio model…</option>' : "")
+    + list.map((m) => '<option value="' + m.id + '">' + escapeHtml(m.label) + "</option>").join("");
+}
+
+function hamlibDeviceOptions(devices, selected) {
+  let html = '<option value="">Choose a serial device…</option>'
+    + (devices || []).map((d) => '<option value="' + escapeHtml(d.path) + '">' + escapeHtml(d.path) + "</option>").join("");
+  if (selected && !(devices || []).some((d) => d.path === selected)) {
+    html += '<option value="' + escapeHtml(selected) + '">' + escapeHtml(selected + " (not connected)") + "</option>";
+  }
+  return html;
+}
+
+function renderRadio(radio) {
+  const grid = $("hamlib-radio-grid");
+  if (!grid) return;
+  radio = radio || {};
+  const items = [
+    ["Frequency", radio.frequency_hz ? radio.frequency_mhz + " MHz" : "—"],
+    ["Mode", radio.mode ? radio.mode + (radio.passband ? " (" + radio.passband + " Hz)" : "") : "—"],
+    ["PTT state", radio.ptt_text || "—"],
+  ];
+  grid.innerHTML = items.map(([k, v]) => '<div class="stat"><span class="muted">' + escapeHtml(k) + "</span><b>" + escapeHtml(v) + "</b></div>").join("");
+  $("hamlib-radio-note").textContent = radio.error || (radio.reachable ? "Read from rigctld on 127.0.0.1. PacketBeam only reads these values; it never keys the radio through Hamlib." : "rigctld is not running, so there is no frequency to show. Start the radio control service below if you have set it up.");
+  $("hamlib-set-freq").disabled = !radio.reachable;
+}
+
+async function refreshRadio() {
+  if (!state.csrf) return;
+  const radio = await api("/api/hamlib/radio");
+  if (radio.login_required) return;
+  renderRadio(radio);
+}
+
+async function loadHamlib(fill) {
+  const data = await api("/api/hamlib");
+  if (data.login_required || data.error && !data.settings) return;
+  hamlibState.data = data;
+  const tools = $("hamlib-tools-notice");
+  tools.textContent = data.models_problem || "";
+  tools.classList.toggle("hidden", !data.models_problem);
+  const dw = $("hamlib-dw-notice");
+  dw.textContent = data.direwolf_hamlib === false ? data.direwolf_hamlib_message : "";
+  dw.classList.toggle("hidden", data.direwolf_hamlib !== false);
+  renderRadio(data.radio);
+  const svc = data.service || {};
+  const saved = data.settings || {};
+  if (fill || !hamlibState.filled) {
+    $("hamlib-model").innerHTML = hamlibModelOptions(data.models, $("hamlib-search").value, saved.model, true);
+    $("hamlib-model").value = saved.model ? String(saved.model) : "";
+    $("hamlib-device").innerHTML = hamlibDeviceOptions(data.serial_devices, saved.device);
+    $("hamlib-device").value = saved.device || "";
+    $("hamlib-baud").innerHTML = (data.baud_rates || []).map((b) => '<option value="' + b + '">' + b + " baud</option>").join("");
+    $("hamlib-baud").value = String(saved.baud || 9600);
+    hamlibState.filled = true;
+  }
+  const notes = [];
+  notes.push("Service: " + (svc.created ? (svc.running ? "running" : (svc.active_state || "stopped")) + ", " + (svc.enabled === "enabled" ? "starts at boot" : "does not start at boot") : "not created"));
+  if (saved.model) notes.push("Saved radio: " + (data.model_label || ("model " + saved.model)));
+  if (saved.device) notes.push(data.device_note || "");
+  if (data.port_note) notes.push(data.port_note);
+  $("hamlib-device-note").textContent = notes.filter(Boolean).join(". ");
+  $("hamlib-port-warning").textContent = data.port_sharing_warning || "";
+  $("hamlib-tmd700-note").textContent = data.tm_d700_note || "";
+  $("hamlib-security").textContent = data.security_note || "";
+  $("hamlib-start").disabled = !svc.created || svc.running;
+  $("hamlib-stop").disabled = !svc.running;
+  $("hamlib-enable").disabled = !svc.created || svc.enabled === "enabled";
+  $("hamlib-disable").disabled = !svc.created || svc.enabled !== "enabled";
+  $("hamlib-remove").disabled = !svc.created;
+  $("hamlib-create").disabled = !data.hamlib_tools_installed;
+  clearInterval(hamlibState.timer);
+  hamlibState.timer = (svc.running || (data.port_listeners || []).length) ? setInterval(() => {
+    if (!$("view-status").classList.contains("hidden") && state.csrf) refreshRadio();
+  }, 5000) : null;
+}
+
+function hamlibSettingsBody() {
+  return {
+    model: parseInt($("hamlib-model").value, 10) || 0,
+    device: $("hamlib-device").value,
+    baud: parseInt($("hamlib-baud").value, 10) || 9600,
+  };
+}
+
+if ($("hamlib-search")) {
+  $("hamlib-search").addEventListener("input", () => {
+    const data = hamlibState.data || {};
+    const current = $("hamlib-model").value;
+    $("hamlib-model").innerHTML = hamlibModelOptions(data.models, $("hamlib-search").value, current, true);
+    $("hamlib-model").value = current;
+  });
+  $("hamlib-save").addEventListener("click", async () => {
+    const data = await api("/api/hamlib/settings", { method: "POST", body: JSON.stringify(hamlibSettingsBody()) });
+    $("hamlib-result").textContent = data.error || data.message || "";
+    if (!data.error) loadHamlib(true);
+  });
+  $("hamlib-create").addEventListener("click", async () => {
+    const saved = await api("/api/hamlib/settings", { method: "POST", body: JSON.stringify(hamlibSettingsBody()) });
+    if (saved.error) { $("hamlib-result").textContent = saved.error; return; }
+    const ok = await confirmDialog("Create the radio control service?",
+      "PacketBeam will write a systemd service for rigctld with these settings. It stays stopped and disabled, and nothing is started. Creating it does not open the serial port.");
+    if (!ok) return;
+    const data = await api("/api/hamlib/service", { method: "POST", body: JSON.stringify({ action: "create", confirm: true }) });
+    $("hamlib-result").textContent = data.error || data.message || "";
+    loadHamlib(false);
+  });
+  const actions = {
+    "hamlib-start": ["start", "Start radio control?", "rigctld will open the CAT serial port and listen on 127.0.0.1:4532. Close any other program using that port first, such as a radio launcher. Starting rigctld does not transmit."],
+    "hamlib-stop": ["stop", "Stop radio control?", "rigctld will stop and release the CAT serial port. Frequency display will stop updating."],
+    "hamlib-enable": ["enable", "Start radio control at boot?", "rigctld will start automatically when this computer boots, and will hold the CAT serial port."],
+    "hamlib-disable": ["disable", "Stop starting radio control at boot?", "rigctld will no longer start automatically. If it is running now, it keeps running until stopped."],
+    "hamlib-remove": ["remove", "Remove the radio control service?", "PacketBeam will stop, disable, and delete its rigctld service. Your saved radio control settings are kept."],
+  };
+  Object.keys(actions).forEach((id) => {
+    $(id).addEventListener("click", async () => {
+      const [action, title, text] = actions[id];
+      const ok = await confirmDialog(title, text);
+      if (!ok) return;
+      const data = await api("/api/hamlib/service", { method: "POST", body: JSON.stringify({ action, confirm: true }) });
+      $("hamlib-result").textContent = data.error || data.message || "";
+      loadHamlib(false);
+    });
+  });
+  $("hamlib-set-freq").addEventListener("click", async () => {
+    const value = $("hamlib-freq").value.trim();
+    if (!value) { $("hamlib-freq-result").textContent = "Enter a frequency first, in MHz, for example 144.390."; return; }
+    const ok = await confirmDialog("Set the radio frequency?",
+      "PacketBeam will ask rigctld to set the radio to " + value + ". Changing the frequency does not transmit, but check that it is the frequency you intend.");
+    if (!ok) { $("hamlib-freq-result").textContent = "The frequency was not changed."; return; }
+    const data = await api("/api/hamlib/frequency", { method: "POST", body: JSON.stringify({ frequency: value, confirm: true }) });
+    $("hamlib-freq-result").textContent = data.error || data.message || "";
+    if (data.radio) renderRadio(data.radio);
+  });
+}
+
+// CAT PTT selection on the Audio page and in the wizard.
+function catPttLine(prefix) {
+  const conn = $(prefix + "ptt-cat-conn").value;
+  if (conn === "rigctld") return "RIG 2 localhost:4532";
+  const model = $(prefix + "ptt-cat-model").value;
+  const device = $(prefix + "ptt-cat-device").value;
+  const baud = $(prefix + "ptt-cat-baud").value;
+  if (!model || !device) return "";
+  return "RIG " + model + " " + device + (baud ? " " + baud : "");
+}
+
+function fillCatFields(prefix) {
+  const data = hamlibState.data || {};
+  const c = hamlibState.cat;
+  $(prefix + "ptt-cat-model").innerHTML = hamlibModelOptions(data.models, $(prefix + "ptt-cat-search").value, c.model, true);
+  if (c.model) $(prefix + "ptt-cat-model").value = c.model;
+  $(prefix + "ptt-cat-device").innerHTML = hamlibDeviceOptions(data.serial_devices, c.device);
+  if (c.device) $(prefix + "ptt-cat-device").value = c.device;
+  $(prefix + "ptt-cat-baud").innerHTML = '<option value="">Radio default</option>' + (data.baud_rates || []).map((b) => '<option value="' + b + '">' + b + " baud</option>").join("");
+  $(prefix + "ptt-cat-baud").value = c.baud || "";
+  $(prefix + "ptt-cat-conn").value = c.conn || "rigctld";
+  updateCatFields(prefix);
+}
+
+function updateCatFields(prefix) {
+  const c = hamlibState.cat;
+  c.conn = $(prefix + "ptt-cat-conn").value;
+  c.model = $(prefix + "ptt-cat-model").value;
+  c.device = $(prefix + "ptt-cat-device").value;
+  c.baud = $(prefix + "ptt-cat-baud").value;
+  $(prefix + "ptt-cat-serial").classList.toggle("hidden", c.conn === "rigctld");
+  const line = catPttLine(prefix);
+  $(prefix + "ptt-cat-line").textContent = line ? "PTT " + line : "Choose a radio model and CAT serial device.";
+  const data = hamlibState.data || {};
+  const notes = [];
+  if (data.direwolf_hamlib === false) notes.push(data.direwolf_hamlib_message);
+  if (data.models_problem && c.conn !== "rigctld") notes.push(data.models_problem);
+  if (c.conn === "rigctld") notes.push("rigctld must be running before Dire Wolf starts, and it holds the CAT serial port. " + (data.port_sharing_warning || ""));
+  else notes.push("Dire Wolf opens the CAT serial port itself, so no other program, including rigctld or a radio launcher, can use that port while Dire Wolf runs.");
+  notes.push(data.tm_d700_note || "");
+  $(prefix + "ptt-cat-note").textContent = notes.filter(Boolean).join(" ");
+}
+
+function selectedPtt(selectId, prefix) {
+  const value = $(selectId).value;
+  if (value !== "__cat__") return value;
+  return catPttLine(prefix);
+}
+
+function addCatOption(select, current) {
+  if (![...select.options].some((o) => o.value === "__cat__")) {
+    const opt = document.createElement("option");
+    opt.value = "__cat__";
+    opt.textContent = "Radio CAT via Hamlib";
+    select.appendChild(opt);
+  }
+  if (current && current.startsWith("RIG ")) select.value = "__cat__";
+}
+
+function wireCat(prefix, selectId) {
+  ["ptt-cat-conn", "ptt-cat-model", "ptt-cat-device", "ptt-cat-baud"].forEach((name) => {
+    $(prefix + name).addEventListener("change", () => updateCatFields(prefix));
+  });
+  $(prefix + "ptt-cat-search").addEventListener("input", () => fillCatFields(prefix));
+  $(selectId).addEventListener("change", () => $(prefix + "ptt-cat").classList.toggle("hidden", $(selectId).value !== "__cat__"));
+}
+
+if ($("ptt")) wireCat("", "ptt");

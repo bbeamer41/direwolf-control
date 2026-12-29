@@ -41,6 +41,11 @@ if systemctl list-unit-files packetbeam.service >/dev/null 2>&1; then
 fi
 
 rm -f /etc/systemd/system/packetbeam.service
+# The optional radio control service, if the owner created it from the dashboard.
+if [ -e /etc/systemd/system/packetbeam-rigctld.service ]; then
+  systemctl disable --now packetbeam-rigctld.service >/dev/null 2>&1 || true
+  rm -f /etc/systemd/system/packetbeam-rigctld.service
+fi
 rm -f /etc/sudoers.d/direwolfctl
 rm -f /usr/local/bin/packetbeam
 # Remove the old command name if it is the compatibility symlink.
