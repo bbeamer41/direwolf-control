@@ -142,6 +142,24 @@ The helper gets the configuration path from the root-owned dashboard settings fi
 
 Remember that Dire Wolf itself can run commands through some configuration settings, such as `TTCMD` or `SPEECH`. Those commands run as the Dire Wolf service user. Anyone who can sign in to the dashboard can edit that configuration.
 
+## AI helper
+
+The optional AI helper makes outgoing requests from the dashboard to an Ollama server. That creates a risk called **SSRF** (server-side request forgery): a bad address could make the dashboard contact something it should not.
+
+The address guard prevents this:
+
+- Only `http` and `https` addresses are accepted. Addresses with a user name or password, a query, or a fragment are refused.
+- The host name is looked up, and **every** address it resolves to must be loopback, private (RFC 1918: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`), or Tailscale (`100.64.0.0/10`). Anything else is refused with an explanation.
+- The connection is made to the checked IP address, so a later DNS change cannot point it somewhere else.
+- Redirects are not followed.
+- Replies are limited in size, and requests have timeouts.
+
+The optional access token is stored in `/var/lib/direwolf-control/ai-token`, mode `0600`, owned by `direwolfctl`. It is never sent back to the browser, never stored in `ai.json`, and never logged. The other AI settings are in `/var/lib/direwolf-control/ai.json`, also mode `0600`.
+
+The AI helper sends text to Ollama and displays the reply as plain text. Model output is never treated as HTML. The helper has no tools, so it cannot call dashboard actions. Suggested configuration lines go only to the normal diff preview and are never saved automatically.
+
+Context sent to Ollama includes the configuration with APRS-IS passcodes removed, health check results, and recent log lines. AI requests are limited to 20 per 5 minutes, and at most two answers can stream at once.
+
 ## APRS-IS passcodes and backups
 
 - The dashboard masks the passcode on `IGLOGIN` lines, including commented lines, in the editor and in diffs.

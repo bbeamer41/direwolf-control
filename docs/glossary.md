@@ -27,6 +27,7 @@
 | **Journal** | The system log kept by systemd. Read it with `journalctl`. |
 | **KISS** | A simple protocol for passing packets between a program and a TNC. Dire Wolf listens for KISS on port 8001 by default. |
 | **LAN** | Local area network. Your home or office network. |
+| **Ollama** | A free program that runs AI language models on your own computer. The optional AI helper uses it. |
 | **Passcode** | A number tied to a callsign that lets a station upload packets to APRS-IS. It is different from the dashboard password. |
 | **Path** | The digipeaters a packet asks to repeat it, for example `WIDE1-1,WIDE2-1`. |
 | **PTT** | Push to talk. The control that switches a radio into transmit. |
@@ -41,6 +42,7 @@
 | **Tailscale** | A private network that connects your devices securely over the internet. |
 | **TNC** | Terminal Node Controller. A device, or a program like Dire Wolf, that converts data to radio audio and back. |
 | **TNC2** | A text format for packets: `N0CALL>APDW18,WIDE1-1:hello`. |
+| **Token** | A secret string that proves a request is allowed. Used only if Ollama is behind a proxy that requires one. |
 | **UI frame** | Unnumbered information frame. The kind of AX.25 frame used for APRS packets. |
 | **VHF / UHF** | Very high frequency and ultra high frequency. Most APRS is on the 2-meter VHF band. |
 | **WIDE1-1, WIDE2-1** | Standard path aliases. `WIDE1-1` asks a nearby fill-in digipeater to repeat once. `WIDE2-1` asks a wide-area digipeater to repeat once. |

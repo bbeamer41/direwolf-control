@@ -156,6 +156,19 @@ The live log connects when you open **Live logs** or **Audio**. Up to four live 
 
 The page reads the systemd journal. If your Dire Wolf service writes its output to a file instead, those lines will not appear here.
 
+## AI helper
+
+The **AI helper** is optional and off by default. It connects to [Ollama](ai-assistant.md), which runs AI models on your own computer or another computer on your network.
+
+- **Settings**: enter the Ollama address, select **Test connection**, choose a model, turn the helper on, and save.
+- **Ask about my station**: type a question. The answer appears as it is written. **Stop** ends an answer early.
+- **What the AI sees**: shows the station information sent with your questions. Passcodes are removed.
+- **Suggest a config change**: describe a change. The helper's proposed lines appear as a diff. Select **Open in the configuration editor** to review it there. Nothing is saved until you save it yourself.
+
+When the helper is on, **Explain** buttons appear next to health check problems, configuration check messages, setting descriptions, and live log lines.
+
+The helper cannot start Dire Wolf, save settings, or transmit. It can be wrong, so read every diff before saving.
+
 ## Sign out
 
 Select **Sign out** when you finish, especially on a shared device. A session also ends after one hour without activity, or 12 hours after signing in.

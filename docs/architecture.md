@@ -36,6 +36,7 @@ direwolf-control.service  (user: direwolfctl)
 | `direwolf_control/auth.py` | Password hashing, sessions, rate limiting, and reading the settings file. |
 | `direwolf_control/conf.py` | Parsing, validating, masking, diffing, and editing `direwolf.conf`. |
 | `direwolf_control/system.py` | Commands and system information: services, audio, USB, serial devices, ports. |
+| `direwolf_control/ai.py` | Optional Ollama client: address guard, settings, token storage, streaming chat, context, and suggestion parsing. |
 | `direwolf_control/ax25.py` | Building AX.25 UI frames and wrapping them for KISS. |
 | `direwolf_control/static/` | The browser interface: `index.html`, `app.css`, `app.js`. |
 | `direwolf_control/__init__.py` | Package version. |
@@ -74,6 +75,21 @@ Most routes call `system.py`, which runs commands as argument lists. No command 
 
 `POST /api/send` requires `authorize_transmission` to be exactly `true` and Dire Wolf to be running. It builds an AX.25 frame, wraps it in KISS, and writes it to Dire Wolf's local KISS port.
 
+## AI helper
+
+`direwolf_control/ai.py` talks to Ollama with `http.client`, pinned to an address checked by `check_url`.
+
+| Route | Purpose |
+| --- | --- |
+| `GET /api/ai/settings` | Current settings. Reports only whether a token is saved. |
+| `POST /api/ai/settings` | Save settings and optionally set or clear the token. CSRF required. |
+| `POST /api/ai/test` | Check `/api/version` and `/api/tags`, and list chat models. |
+| `GET /api/ai/context` | The station context that would be sent to the model. |
+| `POST /api/ai/chat` | Stream a chat or explanation answer as Server-Sent Events. |
+| `POST /api/ai/suggest` | Stream an answer, then return a validated diff preview of proposed lines. Never saves. |
+
+The browser reads the event stream with `fetch` and writes each piece with `textContent`.
+
 ## Live logs
 
 `GET /api/events` starts `journalctl -u direwolf -f` and streams each line as a Server-Sent Event. `classify_log` marks likely packets and extracts audio levels. At most four streams can be open at once. When the browser disconnects and a write fails, the journal process is stopped.
@@ -104,6 +120,7 @@ python3 scripts/check_links.py
 | `tests/test_core.py` | Configuration parsing, masking, passwords, address allowlist, packet encoding. |
 | `tests/test_review.py` | The root helper in a temporary directory, sessions, and rate limits. |
 | `tests/test_http.py` | A local test server: login, CSRF, logout, saving, service confirmation, and sending. |
+| `tests/test_ai.py` | The AI address guard, settings, token handling, context masking, suggestion previews, and streaming against a mock Ollama server. |
 
 The tests mock service actions and use temporary files. They must never start the real Dire Wolf service or write to the real configuration.
 

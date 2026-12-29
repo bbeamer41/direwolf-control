@@ -43,6 +43,7 @@ The installer does not start Dire Wolf, and it does not transmit anything.
 - Choose audio and push-to-talk devices, with automatic detection of a Digirig.
 - Edit beacon, digipeater, and internet gateway settings.
 - Send an APRS message after explicitly authorizing the transmission.
+- Ask an optional local AI helper, powered by Ollama, to explain your station or suggest a configuration change for you to review.
 
 ## Documentation
 
@@ -55,6 +56,7 @@ The installer does not start Dire Wolf, and it does not transmit anything.
 | [Configuration](docs/configuration.md) | Every `direwolf.conf` directive the dashboard knows, and how the editor works |
 | [Beacons, digipeaters, and iGates](docs/beacons-digipeater-igate.md) | How these features work, recommended settings, and operating rules |
 | [Troubleshooting](docs/troubleshooting.md) | Common problems and fixes |
+| [AI helper](docs/ai-assistant.md) | Optional local AI help with Ollama: setup, models, and limits |
 | [Glossary](docs/glossary.md) | Terms explained |
 
 | For administrators and developers | |
@@ -64,6 +66,7 @@ The installer does not start Dire Wolf, and it does not transmit anything.
 | [Uninstall](docs/uninstall.md) | Removing the dashboard |
 | [Architecture](docs/architecture.md) | How the software is built |
 | [Contributing](docs/contributing.md) | Development, tests, and releases |
+| [Roadmap](ROADMAP.md) | Planned releases |
 | [Changelog](CHANGELOG.md) | Changes in each version |
 
 ## Dashboard settings
