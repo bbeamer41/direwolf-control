@@ -318,3 +318,89 @@ def user_groups(user: str) -> list[str]:
     if proc.returncode != 0:
         return []
     return proc.stdout.split()
+
+
+LINBPQ_UNIT = "linbpq.service"
+
+
+def linbpq_installed() -> bool:
+    """Return whether the LinBPQ program is present."""
+    return Path("/opt/linbpq/linbpq").exists() or shutil.which("linbpq") is not None
+
+
+def linbpq_version() -> str | None:
+    """Read the LinBPQ version string from the installed binary without running it."""
+    path = Path("/opt/linbpq/linbpq")
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    match = re.search(rb"\x00(6\.\d+\.\d+(?:\.\d+)?)\x00", data)
+    return match.group(1).decode() if match else None
+
+
+def linbpq_unit_state() -> dict:
+    """Read the LinBPQ systemd state without changing the service."""
+    proc = run([
+        "systemctl", "show", LINBPQ_UNIT,
+        "-p", "LoadState", "-p", "ActiveState", "-p", "SubState",
+        "-p", "UnitFileState", "-p", "MainPID",
+    ])
+    data = {}
+    for line in proc.stdout.splitlines():
+        if "=" in line:
+            key, value = line.split("=", 1)
+            data[key] = value
+    load = data.get("LoadState", "not-found")
+    active = data.get("ActiveState", "inactive")
+    return {
+        "installed": linbpq_installed(),
+        "version": linbpq_version(),
+        "unit_present": load not in {"not-found", ""},
+        "active_state": active,
+        "enabled": data.get("UnitFileState", ""),
+        "running": active == "active",
+    }
+
+
+def linbpq_service_action(action: str) -> tuple[bool, str]:
+    """Start, stop, or restart only the LinBPQ service through the allowed sudo rules."""
+    if action not in {"start", "stop", "restart"}:
+        return False, "Unknown action."
+    proc = run(["sudo", "-n", "/usr/bin/systemctl", action, LINBPQ_UNIT], timeout=30)
+    if proc.returncode != 0:
+        return False, (proc.stderr or proc.stdout or "systemctl failed").strip()
+    return True, f"LinBPQ {action} requested."
+
+
+def read_bpq() -> tuple[str, str, str]:
+    """Return (source, text, error). Source is live, proposed, or missing."""
+    proc = helper("read-bpq")
+    if proc.returncode != 0:
+        return "missing", "", (proc.stderr or proc.stdout or "Could not read the LinBPQ configuration.").strip()
+    label, _, rest = proc.stdout.partition("\n")
+    if label == "MISSING":
+        return "missing", "", ""
+    if label in {"LIVE", "PROPOSED"}:
+        return label.lower(), rest, ""
+    return "missing", "", "Unexpected helper response."
+
+
+def write_bpq(text: str) -> tuple[bool, str]:
+    """Save the LinBPQ configuration through the root helper, which creates a backup first."""
+    proc = helper("write-bpq", input_text=text, timeout=20)
+    if proc.returncode != 0:
+        return False, (proc.stderr or proc.stdout or "Could not save the LinBPQ configuration.").strip()
+    return True, proc.stdout.strip()
+
+
+def tcp_reachable(host: str, port: int, timeout: float = 1.5) -> bool:
+    """Return whether a TCP connection can be opened. Sends no data."""
+    import socket
+    if host not in {"127.0.0.1", "localhost", "::1"}:
+        host = "127.0.0.1"
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False

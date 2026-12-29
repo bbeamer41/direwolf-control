@@ -105,6 +105,7 @@ async function refreshStatus() {
   ];
   $("status-grid").innerHTML = items.map(([k, v]) => '<div class="stat"><span class="muted">' + escapeHtml(k) + "</span><b>" + escapeHtml(v) + "</b></div>").join("");
   $("send-go").disabled = !data.running || !$("send-auth").checked;
+  refreshLinbpq();
   document.querySelectorAll("[data-action]").forEach((btn) => { btn.disabled = !data.installed; });
 }
 
@@ -266,7 +267,7 @@ function showView(name) {
   respState.liveTimer = setInterval(refreshLiveBar, 10000);
 }
 
-const wizardSteps = ["Password", "Callsign", "Audio", "PTT", "Review"];
+const wizardSteps = ["Password", "Callsign", "Audio", "PTT", "BBS station", "Review"];
 function openWizard() {
   state.wizard = 0;
   renderWizard();
@@ -299,6 +300,8 @@ function renderWizard() {
       $("wiz-ptt").innerHTML = $("ptt").innerHTML;
       $("wiz-ptt").value = state.wizPtt || $("ptt").value;
     });
+  } else if (state.wizard === 4) {
+    renderBbsStep();
   } else {
     body.innerHTML = "<p>The wizard will put the choices into a proposed configuration and show a diff. Nothing is saved until you confirm, and Dire Wolf is not started.</p><pre id='wiz-diff'>Preparing preview…</pre>";
     previewWizard();
@@ -313,7 +316,9 @@ async function previewWizard() {
   if (state.wizPtt) lines.PTT = ["PTT " + state.wizPtt];
   const data = await api("/api/forms/preview", { method: "POST", body: JSON.stringify({ lines }) });
   state.wizContent = data.content || "";
-  $("wiz-diff").textContent = data.diff || data.error || "No changes.";
+  let text = data.diff || data.error || "No changes.";
+  if (state.bbs && state.bbs.enabled) text += "\n\n" + await previewBbs();
+  $("wiz-diff").textContent = text;
 }
 
 $("login-form").addEventListener("submit", async (event) => {
@@ -441,6 +446,7 @@ $("wiz-next").addEventListener("click", async () => {
   }
   if (state.wizard === 2 && $("wiz-audio")) state.wizAudio = $("wiz-audio").value;
   if (state.wizard === 3 && $("wiz-ptt")) state.wizPtt = $("wiz-ptt").value;
+  if (state.wizard === 4) collectBbs();
   if (state.wizard === wizardSteps.length - 1) {
     $("wizard").close();
     if (state.wizContent) {
@@ -838,3 +844,85 @@ $("resp-sim").addEventListener("click", async () => {
   $("resp-sim-result").textContent = (entry.result || "") + (entry.reply ? ": " + entry.reply : "") + (entry.reason ? " (" + entry.reason + ")" : "");
   renderResponder(data, false);
 });
+
+/* ---------------------------------------------------------- LinBPQ and BBS station */
+
+async function refreshLinbpq() {
+  const data = await api("/api/linbpq");
+  if (data.login_required || !$("bpq-grid")) return;
+  $("bpq-summary").textContent = data.summary || data.error || "";
+  const sourceNames = { live: "bpq32.cfg (active file)", proposed: "bpq32.cfg.proposed (prepared, not active)", missing: "No configuration yet" };
+  const items = [
+    ["Installed", data.installed ? "Yes" : "LinBPQ not installed"],
+    ["Version", data.version || "—"],
+    ["Running", data.running ? "Running" : (data.active_state || "stopped")],
+    ["Starts at boot", data.enabled || "—"],
+    ["Configuration", sourceNames[data.config_source] || "—"],
+  ];
+  $("bpq-grid").innerHTML = items.map(([k, v]) => '<div class="stat"><span class="muted">' + escapeHtml(k) + "</span><b>" + escapeHtml(v) + "</b></div>").join("");
+  $("bpq-config").textContent = data.config || "No LinBPQ configuration found.";
+  document.querySelectorAll("[data-bpq-action]").forEach((btn) => { btn.disabled = !data.unit_present; });
+}
+
+document.querySelectorAll("[data-bpq-action]").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const action = btn.dataset.bpqAction;
+    const ok = await confirmDialog(
+      action[0].toUpperCase() + action.slice(1) + " LinBPQ?",
+      "LinBPQ can make Dire Wolf transmit when Dire Wolf is running, for example to answer a connection. Continue only if you intend that."
+    );
+    if (!ok) return;
+    const data = await api("/api/linbpq/service", { method: "POST", body: JSON.stringify({ action, confirm: true }) });
+    banner(data.message || data.error || "", data.ok ? "ok" : "bad");
+    refreshLinbpq();
+  });
+});
+
+function bbsField(id, label, value, placeholder) {
+  return '<label for="' + id + '">' + label + '</label><input id="' + id + '" value="' + escapeHtml(value || "") + '" placeholder="' + escapeHtml(placeholder || "") + '" spellcheck="false">';
+}
+
+function renderBbsStep() {
+  const b = state.bbs || {};
+  $("wiz-body").innerHTML = "<p>Optional. Set up this station as a packet BBS: LinBPQ runs the node, BBS, and chat, and uses Dire Wolf as its radio modem. The wizard only prepares proposals and shows diffs. Nothing is saved or started.</p>"
+    + '<label><input id="bbs-enable" type="checkbox" class="check-inline"' + (b.enabled ? " checked" : "") + "> Prepare a BBS station setup</label>"
+    + bbsField("bbs-node-call", "Node callsign", b.node_call, "N0CALL-7")
+    + bbsField("bbs-node-alias", "Node alias", b.node_alias, "NODE")
+    + bbsField("bbs-bbs-call", "BBS callsign", b.bbs_call, "N0CALL-11")
+    + bbsField("bbs-bbs-alias", "BBS alias", b.bbs_alias, "BBS")
+    + bbsField("bbs-chat-call", "Chat callsign", b.chat_call, "N0CALL-12")
+    + bbsField("bbs-chat-alias", "Chat alias", b.chat_alias, "CHAT")
+    + bbsField("bbs-frequency", "Frequency in MHz", b.frequency || "144.990", "144.990")
+    + bbsField("bbs-locator", "Locator (grid square, optional)", b.locator, "AA00AA")
+    + '<label><input id="bbs-rx" type="checkbox" class="check-inline"' + (b.receive_only === false ? "" : " checked") + "> Receive-only first run (leave out PTT so the radio cannot be keyed)</label>"
+    + '<p id="bbs-error" class="help"></p>';
+}
+
+function collectBbs() {
+  if (!$("bbs-enable")) return;
+  state.bbs = {
+    enabled: $("bbs-enable").checked,
+    node_call: $("bbs-node-call").value,
+    node_alias: $("bbs-node-alias").value,
+    bbs_call: $("bbs-bbs-call").value,
+    bbs_alias: $("bbs-bbs-alias").value,
+    chat_call: $("bbs-chat-call").value,
+    chat_alias: $("bbs-chat-alias").value,
+    frequency: $("bbs-frequency").value,
+    locator: $("bbs-locator").value,
+    receive_only: $("bbs-rx").checked,
+    audio: state.wizAudio || "",
+    ptt: state.wizPtt || "",
+  };
+}
+
+async function previewBbs() {
+  const body = Object.assign({}, state.bbs);
+  if (!body.audio) delete body.audio;
+  if (!body.ptt) body.ptt = "";
+  const data = await api("/api/bbs/preview", { method: "POST", body: JSON.stringify(body) });
+  if (data.error) return "BBS station: " + data.error;
+  return "Dire Wolf (direwolf.conf):\n" + (data.direwolf.diff || "No changes.")
+    + "\n\nLinBPQ (bpq32.cfg, compared with the " + data.linbpq.source + " configuration):\n" + (data.linbpq.diff || "No changes.")
+    + "\n\n" + data.linbpq.note;
+}

@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import ai, ax25, conf, responder, system
+from . import ai, ax25, bbs, conf, responder, system
 from .auth import RateLimit, Sessions, hash_password, load_env, verify_password, write_env
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -227,6 +227,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/status":
             self._json(status_payload())
             return
+        if path == "/api/linbpq":
+            self._json(linbpq_payload())
+            return
         if path == "/api/config":
             self._json(config_payload(reveal=False))
             return
@@ -282,6 +285,18 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/service":
             self._service(data)
+            return
+        if path == "/api/linbpq/service":
+            self._linbpq_service(data)
+            return
+        if path == "/api/bbs/preview":
+            self._bbs_preview(data)
+            return
+        if path == "/api/linbpq/preview":
+            self._bpq_preview(data)
+            return
+        if path == "/api/linbpq/save":
+            self._bpq_save(data)
             return
         if path == "/api/config/preview":
             self._preview(data)
@@ -804,6 +819,111 @@ class Handler(BaseHTTPRequestHandler):
         payload["entry"] = entry
         self._json(payload)
 
+    # ------------------------------------------------------------ LinBPQ and BBS station
+
+    def _linbpq_service(self, data: dict) -> None:
+        """Run a confirmed start, stop, or restart action for LinBPQ."""
+        action = str(data.get("action", ""))
+        if action not in {"start", "stop", "restart"}:
+            self._json({"error": "Choose start, stop, or restart."}, 400)
+            return
+        if data.get("confirm") is not True:
+            self._json({"error": "Confirm the action first. LinBPQ can make Dire Wolf transmit if Dire Wolf is running."}, 400)
+            return
+        state = system.linbpq_unit_state()
+        if not state["unit_present"]:
+            self._json({"error": "The LinBPQ service is not installed on this machine."}, 409)
+            return
+        ok, message = system.linbpq_service_action(action)
+        payload = linbpq_payload()
+        payload["ok"] = ok
+        payload["message"] = message if ok else friendly_service_error(message)
+        self._json(payload, 200 if ok else 500)
+
+    def _bbs_preview(self, data: dict) -> None:
+        """Build proposed Dire Wolf and LinBPQ configurations for a BBS station. Nothing is saved."""
+        try:
+            station = bbs.validate_station(data)
+        except bbs.BBSError as exc:
+            self._json({"error": str(exc)}, 400)
+            return
+        exists, current, err = system.read_conf()
+        if err:
+            self._json({"error": friendly_conf_error(err)}, 500)
+            return
+        source, bpq_current, bpq_err = system.read_bpq()
+        dw = bbs.direwolf_proposal(station, current)
+        bpq = bbs.linbpq_proposal(station)
+        self._json({
+            "station": station,
+            "direwolf": {
+                "content": dw,
+                "diff": conf.unified_diff(conf.mask_iglogin(current), dw, conf_path()),
+                "issues": [i.as_dict() for i in conf.validate(dw)],
+            },
+            "linbpq": {
+                "content": bpq,
+                "source": source,
+                "diff": conf.unified_diff(bbs.mask_secrets(bpq_current), bpq, "/opt/linbpq/bpq32.cfg"),
+                "issues": bbs.validate_bpq(bpq),
+                "error": bpq_err,
+                "note": "The sysop password is filled in only on this machine when the configuration is applied.",
+            },
+        })
+
+    def _bpq_content(self, data: dict, current: str) -> tuple[str | None, str | None]:
+        content = data.get("content")
+        if not isinstance(content, str):
+            return None, "No configuration content was provided."
+        return bbs.restore_secrets(content, current), None
+
+    def _bpq_preview(self, data: dict) -> None:
+        """Validate proposed LinBPQ configuration and return a diff with passwords hidden."""
+        source, current, err = system.read_bpq()
+        if err:
+            self._json({"error": err}, 500)
+            return
+        content, problem = self._bpq_content(data, current)
+        if problem:
+            self._json({"error": problem}, 400)
+            return
+        issues = bbs.validate_bpq(content)
+        self._json({
+            "source": source,
+            "diff": conf.unified_diff(bbs.mask_secrets(current), bbs.mask_secrets(content), "/opt/linbpq/bpq32.cfg"),
+            "issues": issues,
+            "errors": sum(1 for i in issues if i["level"] == "error"),
+            "unchanged": current == content,
+        })
+
+    def _bpq_save(self, data: dict) -> None:
+        """Save confirmed, valid LinBPQ configuration as the live bpq32.cfg, with a backup. Never starts LinBPQ."""
+        if data.get("confirm") is not True:
+            self._json({"error": "Review the diff and confirm the save."}, 400)
+            return
+        source, current, err = system.read_bpq()
+        if err:
+            self._json({"error": err}, 500)
+            return
+        content, problem = self._bpq_content(data, current)
+        if problem:
+            self._json({"error": problem}, 400)
+            return
+        issues = bbs.validate_bpq(content)
+        if any(i["level"] == "error" for i in issues):
+            self._json({"error": "The LinBPQ configuration has errors, so it was not saved.", "issues": issues}, 400)
+            return
+        ok, message = system.write_bpq(content)
+        if not ok:
+            self._json({"error": message}, 500)
+            return
+        self._json({
+            "ok": True,
+            "backup": message,
+            "message": "Saved as /opt/linbpq/bpq32.cfg. LinBPQ was not started or restarted.",
+        })
+
+
 
 
 
@@ -955,6 +1075,81 @@ def get_responder():
 
 def responder_status() -> dict:
     return get_responder().status()
+
+
+
+def linbpq_payload() -> dict:
+    """Collect LinBPQ status and its masked configuration for the Status page."""
+    state = system.linbpq_unit_state()
+    source, text, err = system.read_bpq()
+    state["config_source"] = source
+    state["config_error"] = err
+    state["config"] = bbs.mask_secrets(text)
+    state["config_path"] = "/opt/linbpq/bpq32.cfg"
+    state["issues"] = bbs.validate_bpq(text) if text else []
+    if not state["installed"]:
+        state["summary"] = "LinBPQ is not installed on this machine."
+    elif state["running"]:
+        state["summary"] = "LinBPQ is running."
+    else:
+        state["summary"] = "LinBPQ is installed but not running."
+    if source == "proposed":
+        state["summary"] += " The prepared bpq32.cfg proposal is not active yet."
+    return state
+
+
+def linbpq_health_checks() -> list[tuple]:
+    """Return health check rows for LinBPQ and its link to Dire Wolf."""
+    rows = []
+    state = system.linbpq_unit_state()
+    rows.append((
+        "LinBPQ installed",
+        state["installed"] and state["unit_present"],
+        (f"Version {state['version']}. " if state["version"] else "") + (
+            f"Service is {state['active_state']}, {state['enabled'] or 'unknown enable state'}." if state["unit_present"] else "No linbpq systemd unit was found."
+        ) if state["installed"] else "LinBPQ was not found in /opt/linbpq.",
+        "" if state["installed"] else "Install LinBPQ and leave it stopped until the station setup is approved.",
+    ))
+    exists, dw_text, err = system.read_conf()
+    kiss = conf.kiss_port(dw_text) if exists and not err else 8001
+    rows.append((
+        "Dire Wolf KISS port configured",
+        kiss != 0,
+        f"Dire Wolf KISS TCP port is {kiss}." if kiss else "KISSPORT is 0, so KISS TCP is disabled and LinBPQ cannot connect.",
+        "" if kiss else "Set KISSPORT 8001 in direwolf.conf.",
+    ))
+    source, bpq_text, bpq_err = system.read_bpq()
+    target = bbs.bpq_kiss_target(bpq_text) if bpq_text else None
+    if state["running"]:
+        if target:
+            ok = system.tcp_reachable(target[0], target[1])
+            detail = f"LinBPQ is running and Dire Wolf's KISS port {target[1]} is " + ("reachable." if ok else "not reachable. Is Dire Wolf running?")
+        else:
+            ok, detail = False, "LinBPQ is running, but its configuration has no KISS TCP port."
+    else:
+        ok = True
+        detail = "LinBPQ is not running, so the KISS connection is not checked."
+        if target:
+            detail += f" It would connect to {target[0]} port {target[1]}" + ("." if target[1] == kiss else f", but Dire Wolf uses port {kiss}.")
+            if target[1] != kiss:
+                ok = False
+    rows.append(("LinBPQ KISS connection", ok, detail, "" if ok else "Start Dire Wolf first, and make sure both use the same KISS port."))
+    listeners = {p["port"] for p in system.listening_ports()}
+    wanted = []
+    if bpq_text:
+        kiss_port = target[1] if target else None
+        wanted = [p for p in bbs.bpq_listen_ports(bpq_text) if p != kiss_port]
+    conflicts = []
+    if not state["running"]:
+        conflicts = sorted({p for p in wanted if p in listeners})
+    rows.append((
+        "LinBPQ port conflicts",
+        not conflicts,
+        ("Ports LinBPQ will use: " + (", ".join(str(p) for p in sorted(set(wanted))) or "none found") + ".")
+        + (" Already in use: " + ", ".join(str(p) for p in conflicts) + "." if conflicts else " None are in use by another program." if not state["running"] else " LinBPQ is running."),
+        "Change the LinBPQ telnet or HTTP port, or stop the other program." if conflicts else "",
+    ))
+    return rows
 
 
 def responder_health_check() -> tuple:
@@ -1160,6 +1355,8 @@ def health_payload() -> dict:
     )
     add(*ai_health_check())
     add(*responder_health_check())
+    for row in linbpq_health_checks():
+        add(*row)
     return {"checks": checks, "digirig": digirig, "state": state}
 
 

@@ -57,6 +57,18 @@
         </div>
         <p class="help">Start, stop, and restart ask for confirmation because starting Dire Wolf can key the radio if a beacon, digipeater, or transmit setting is enabled. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/using-the-dashboard.md#start-stop-and-restart" target="_blank" rel="noopener noreferrer">Learn more</a></p>
       </div>
+      <div class="card">
+        <h2>LinBPQ</h2>
+        <p id="bpq-summary" class="muted"></p>
+        <div class="grid" id="bpq-grid"></div>
+        <div class="row mt-1">
+          <button type="button" data-bpq-action="start">Start</button>
+          <button type="button" class="secondary" data-bpq-action="stop">Stop</button>
+          <button type="button" class="secondary" data-bpq-action="restart">Restart</button>
+        </div>
+        <p class="help">LinBPQ is the packet node, BBS, and chat server. It uses Dire Wolf as its radio modem. Start, stop, and restart ask for confirmation, because LinBPQ can make Dire Wolf transmit when Dire Wolf is running. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/bbs-linbpq.md" target="_blank" rel="noopener noreferrer">BBS station guide</a></p>
+        <details class="mt-07"><summary>LinBPQ configuration (passwords hidden)</summary><pre id="bpq-config"></pre></details>
+      </div>
     </section>
 
     <section id="view-health" class="view hidden">

@@ -17,6 +17,8 @@ Each milestone ships as its own GitHub release, with docs updated in the same re
 - Pick the node, BBS, and chat callsigns and SSIDs in the setup wizard.
 - First supervised receive-only start of Dire Wolf and LinBPQ, proving decoded packets, the level meter, start and stop, and config save on real hardware.
 
+Status: LinBPQ is installed on bbeamoptiplex, stopped and disabled. Proposed configurations are prepared for review. The dashboard changes are in place. The release waits for the supervised first receive.
+
 ## v0.4: BBS and link tools
 
 - BBS page: node status, connected users, links, and message counts, read from LinBPQ.

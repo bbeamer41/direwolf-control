@@ -259,6 +259,94 @@ def update_hash() -> int:
     return 0
 
 
+# LinBPQ configuration. The path is fixed. If the live file does not exist yet,
+# the prepared proposal is read instead, but writes always go to the live file.
+BPQ_CONF = Path("/opt/linbpq/bpq32.cfg")
+BPQ_PROPOSED = Path("/opt/linbpq/bpq32.cfg.proposed")
+BPQ_BACKUP_RE = re.compile(r"^bpq32\.cfg\.[0-9]{8}-[0-9]{6}(?:-[0-9]{1,3})?$")
+
+
+def _bpq_owner() -> tuple[int, int]:
+    """Return the uid and gid of the linbpq account, or root if it does not exist."""
+    try:
+        import pwd
+        entry = pwd.getpwnam("linbpq")
+        return entry.pw_uid, entry.pw_gid
+    except KeyError:
+        return 0, 0
+
+
+def read_bpq() -> int:
+    """Print LIVE or PROPOSED, then the LinBPQ configuration. MISSING if neither exists."""
+    for label, path in (("LIVE", BPQ_CONF), ("PROPOSED", BPQ_PROPOSED)):
+        if _is_symlink(path):
+            print("Refusing to read a symlink.", file=sys.stderr)
+            return 2
+        if path.exists():
+            try:
+                data = _read_regular(path)
+            except OSError:
+                print("Could not read the LinBPQ configuration.", file=sys.stderr)
+                return 1
+            sys.stdout.write(label + "\n")
+            sys.stdout.buffer.write(data)
+            sys.stdout.buffer.flush()
+            return 0
+    sys.stdout.write("MISSING\n")
+    return 0
+
+
+def write_bpq() -> int:
+    """Back up the current LinBPQ configuration, then atomically replace the live file."""
+    data = sys.stdin.buffer.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        print("Configuration is larger than 256 KB.", file=sys.stderr)
+        return 2
+    if b"\x00" in data:
+        print("Configuration contains a NUL byte.", file=sys.stderr)
+        return 2
+    if not BPQ_CONF.parent.is_dir() or _is_symlink(BPQ_CONF.parent):
+        print("LinBPQ is not installed.", file=sys.stderr)
+        return 2
+    if _is_symlink(BPQ_CONF):
+        print("Refusing to write through a symlink.", file=sys.stderr)
+        return 2
+    BACKUPS.mkdir(parents=True, exist_ok=True)
+    if _is_symlink(BACKUPS):
+        print("Refusing to use a symlink backup directory.", file=sys.stderr)
+        return 2
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    backup = BACKUPS / f"bpq32.cfg.{stamp}"
+    index = 1
+    while backup.exists() or _is_symlink(backup):
+        backup = BACKUPS / f"bpq32.cfg.{stamp}-{index}"
+        index += 1
+    try:
+        if BPQ_CONF.exists():
+            previous = _read_regular(BPQ_CONF)
+        elif BPQ_PROPOSED.exists() and not _is_symlink(BPQ_PROPOSED):
+            previous = b"# No live bpq32.cfg existed. The prepared proposal was:\n" + _read_regular(BPQ_PROPOSED)
+        else:
+            previous = b"# No previous LinBPQ configuration existed.\n"
+        _write_exclusive(backup, previous, 0o600)
+    except OSError:
+        print("Could not create a backup, so nothing was saved.", file=sys.stderr)
+        return 1
+    uid, gid = _bpq_owner()
+    tmp = BPQ_CONF.with_name(f".bpq32.cfg.dwctl.{os.getpid()}.tmp")
+    try:
+        if tmp.exists() or _is_symlink(tmp):
+            os.unlink(tmp)
+        _write_exclusive(tmp, data, 0o640)
+        os.chown(tmp, uid, gid)
+        os.replace(tmp, BPQ_CONF)
+    except OSError:
+        print("Could not save the LinBPQ configuration.", file=sys.stderr)
+        return 1
+    print(backup.name)
+    return 0
+
+
 def main() -> int:
     """Dispatch only the exact commands and argument counts this helper supports."""
     if os.geteuid() != 0:
@@ -281,6 +369,10 @@ def main() -> int:
         return holders()
     if cmd == "update-hash" and not extra:
         return update_hash()
+    if cmd == "read-bpq" and not extra:
+        return read_bpq()
+    if cmd == "write-bpq" and not extra:
+        return write_bpq()
     print("Unknown command.", file=sys.stderr)
     return 2
 

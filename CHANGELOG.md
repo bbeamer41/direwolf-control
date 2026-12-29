@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased - v0.3 BBS station foundation
+
+- Added a BBS station step to the setup wizard. It takes the node, BBS, and chat callsigns and aliases, the frequency, and the locator, and shows proposed Dire Wolf and LinBPQ configurations as diffs. It saves nothing.
+- Added a LinBPQ section to the Status page, with start, stop, and restart behind the same kind of confirmation as Dire Wolf, and the LinBPQ configuration with passwords hidden.
+- Extended the root helper and the narrow sudo rules so the dashboard can manage linbpq.service and save bpq32.cfg after a validated diff, with a backup first.
+- Added health checks for LinBPQ installed, the Dire Wolf KISS port, the LinBPQ KISS connection, and LinBPQ port conflicts.
+- Added the BBS station guide.
+- Roadmap: v1.0 is gated on a working, secured station on radiopi5, and patch releases are allowed between milestones.
+
 ## 0.2.1 - 2026-12-29
 
 - Added an on-air AI responder that answers APRS messages received over the radio with short replies from the Ollama model. It is off by default.
