@@ -175,7 +175,7 @@ def _open(target: dict, method: str, api_path: str, body: dict | None, token: st
     if resp.status == 404:
         conn.close()
         raise AIError("That address answered, but it does not look like Ollama. Check the port and any path prefix.")
-    if resp.status == 400 and api_path == "/api/chat" and isinstance(body, dict) and "think" in body:
+    if resp.status == 400 and api_path == "/api/chat" and isinstance(body, dict):
         try:
             raw = resp.read(65536)
         except OSError:
@@ -187,8 +187,12 @@ def _open(target: dict, method: str, api_path: str, body: dict | None, token: st
             message = str(error.get("error", "")) if isinstance(error, dict) else ""
         except ValueError:
             message = raw.decode("utf-8", "replace")
-        if _unsupported_thinking(message):
+        if "think" in body and _unsupported_thinking(message):
             raise _ThinkRejected("Ollama returned an error (HTTP 400).")
+        low = message.lower()
+        if "context length" in low or "context window" in low or "exceed_context_size" in low:
+            raise _ContextExceeded("The question and station information are too long for this model's context. "
+                                   "Shorten the conversation, increase the model's context length in Ollama, or choose another model.")
         raise AIError("Ollama returned an error (HTTP 400).")
     if resp.status >= 400:
         conn.close()
@@ -275,6 +279,10 @@ EMPTY_THINKING_MESSAGE = ("The model used its whole answer budget thinking and d
 
 class _ThinkRejected(AIError):
     """Ollama refused the think field because the model or server does not support it."""
+
+
+class _ContextExceeded(AIError):
+    """Ollama refused a prompt that does not fit in the model's current context."""
 
 
 def _unsupported_thinking(message: str) -> bool:
@@ -408,7 +416,8 @@ def chat_stream(target: dict, model: str, messages: list[dict], token: str, time
     The overall time limit covers the whole answer, not just the connection.
     """
     deadline = time.monotonic() + timeout
-    caps = _capabilities(model_info(target, model, token, min(5.0, max(0.5, timeout))))
+    info = model_info(target, model, token, min(5.0, max(0.5, timeout)))
+    caps = _capabilities(info)
     body = {"model": model, "messages": messages, "stream": True, "options": {"temperature": 0.3}}
     if require_no_thinking:
         body["think"] = False
@@ -423,11 +432,32 @@ def chat_stream(target: dict, model: str, messages: list[dict], token: str, time
 
     # Wait up to the configured timeout for the first response. A cold model can take
     # longer than 30 seconds to load and read the station context.
-    try:
-        conn, resp = _open(target, "POST", "/api/chat", body, token, remaining_time())
-    except _ThinkRejected:
-        body.pop("think", None)
-        conn, resp = _open(target, "POST", "/api/chat", body, token, remaining_time())
+    expanded = False
+    while True:
+        try:
+            conn, resp = _open(target, "POST", "/api/chat", body, token, remaining_time())
+            break
+        except _ThinkRejected:
+            if "think" not in body:
+                raise
+            body.pop("think", None)
+        except _ContextExceeded:
+            if expanded:
+                raise
+            expanded = True
+            # Some models use Ollama's small default context. Retry once with enough room
+            # for the station information and the answer, without exceeding the model's limit.
+            chars = sum(len(str(m.get("content", ""))) for m in messages if isinstance(m, dict))
+            needed = chars // 3 + (4096 if think else 2048)
+            context = 8192
+            while context < needed and context < 32768:
+                context *= 2
+            details = info.get("model_info") if isinstance(info.get("model_info"), dict) else {}
+            limits = [v for k, v in details.items() if isinstance(k, str) and k.endswith(".context_length")
+                      and isinstance(v, int) and not isinstance(v, bool) and v > 0]
+            if limits:
+                context = min(context, limits[0])
+            body["options"]["num_ctx"] = context
 
     total = 0
     parser = ThinkFilter()

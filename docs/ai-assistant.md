@@ -170,6 +170,7 @@ Public internet addresses are refused. See [Security](security.md#ai-helper).
 - **"not a local address"**: the address is on the public internet, which is not allowed.
 - **The model is missing**: select **Test connection** and choose a model from the list.
 - **Answers stop early**: raise the timeout or use a smaller model.
+- **"too long for this model's context"**: the question and station information do not fit in the amount of text the model can read at once. The dashboard retries once automatically with a larger context. If that still fails, clear the chat, increase num_ctx for the model in Ollama, or choose another model.
 - **Model used its whole answer budget thinking**: turn **Thinking** off, raise the model limit on the Ollama server, or choose another model.
 
 The **Health check** page also shows the AI helper status: disabled, reachable, or model missing.

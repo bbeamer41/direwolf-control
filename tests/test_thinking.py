@@ -56,6 +56,12 @@ class MockOllama(BaseHTTPRequestHandler):
             if "think" in body and state["reject"]:
                 self.send(400, {"error": '"thinking:latest" does not support thinking'})
                 return
+            if state.get("context_error") and not body.get("options", {}).get("num_ctx"):
+                self.send(400, {"error": "the prompt is longer than the context length currently available to the model"})
+                return
+            if state.get("context_error") == "always":
+                self.send(400, {"error": "the prompt is longer than the context length currently available to the model"})
+                return
             if state["bad_request"]:
                 self.send(400, {"error": "invalid messages"})
                 return
@@ -134,6 +140,21 @@ class ThinkingTests(unittest.TestCase):
         self.assertEqual(len(chats), 2)
         self.assertIn("think", chats[0])
         self.assertNotIn("think", chats[1])
+
+    def test_context_error_retries_once_with_larger_context(self):
+        self.mock["context_error"] = True
+        self.assertEqual(self.stream(), "TXDELAY sets the delay before sending.")
+        chats = self.chats()
+        self.assertEqual(len(chats), 2)
+        self.assertNotIn("num_ctx", chats[0]["options"])
+        self.assertGreaterEqual(chats[1]["options"]["num_ctx"], 8192)
+        self.assertIs(chats[1]["think"], False)
+        self.mock["requests"] = []
+        self.mock["context_error"] = "always"
+        with self.assertRaises(ai.AIError) as caught:
+            self.stream()
+        self.assertIn("too long for this model's context", caught.exception.message)
+        self.assertEqual(len(self.chats()), 2)
 
     def test_other_400_errors_are_not_retried(self):
         self.mock["bad_request"] = True

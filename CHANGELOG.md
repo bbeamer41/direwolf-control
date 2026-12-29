@@ -8,6 +8,7 @@
 - Shows a friendly message when a model uses its whole answer budget thinking and returns no answer.
 - The model list shows model size, quantization, and capabilities such as thinking.
 - Added a note to the AI helper guide about the accuracy of heavily compressed models.
+- If Ollama rejects a question because it does not fit in the model's current context, the dashboard retries once with a larger context and shows a clear message if it still does not fit.
 
 ## 0.3.2 - 2026-12-29
 
