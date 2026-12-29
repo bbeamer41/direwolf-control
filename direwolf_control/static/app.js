@@ -74,7 +74,7 @@ function helpLine(key) {
   const text = state.help[key] || "";
   if (!text) return "";
   const page = HELP_PAGES[key] || "docs/configuration.md";
-  return '<p class="help">' + escapeHtml(text) + ' <a href="' + escapeHtml(DOCS + page) + '" target="_blank" rel="noopener noreferrer">Learn more</a> · <a href="' + GUIDE + '" target="_blank" rel="noreferrer">Dire Wolf User Guide</a></p>';
+  return '<p class="help">' + escapeHtml(text) + aiExplainButton("directive", key + ": " + text) + ' <a href="' + escapeHtml(DOCS + page) + '" target="_blank" rel="noopener noreferrer">Learn more</a> · <a href="' + GUIDE + '" target="_blank" rel="noreferrer">Dire Wolf User Guide</a></p>';
 }
 
 async function boot() {
@@ -84,6 +84,7 @@ async function boot() {
   showApp();
   const help = await api("/api/help");
   state.help = help.help || {};
+  await refreshAiFlag();
   await refreshStatus();
   if (!session.setup_complete) openWizard();
 }
@@ -107,7 +108,7 @@ async function refreshStatus() {
 }
 
 function showIssues(issues) {
-  $("conf-issues").innerHTML = (issues || []).map((i) => '<div class="issue ' + escapeHtml(i.level) + '">Line ' + escapeHtml(i.line || "-") + ": " + escapeHtml(i.message) + "</div>").join("");
+  $("conf-issues").innerHTML = (issues || []).map((i) => '<div class="issue ' + escapeHtml(i.level) + '">Line ' + escapeHtml(i.line || "-") + ": " + escapeHtml(i.message) + aiExplainButton("issue", "Line " + (i.line || "-") + ": " + i.message) + "</div>").join("");
 }
 
 async function loadConfig() {
@@ -143,7 +144,7 @@ async function saveConfig(content) {
 
 async function loadHealth() {
   const data = await api("/api/health");
-  $("health").innerHTML = (data.checks || []).map((c) => '<div class="check"><span class="dot ' + (c.ok ? "ok" : "bad") + '"></span><div><b>' + escapeHtml(c.name) + "</b><div>" + escapeHtml(c.detail) + "</div>" + (c.fix ? '<div class="help">' + escapeHtml(c.fix) + "</div>" : "") + "</div></div>").join("");
+  $("health").innerHTML = (data.checks || []).map((c) => '<div class="check"><span class="dot ' + (c.ok ? "ok" : "bad") + '"></span><div><b>' + escapeHtml(c.name) + "</b><div>" + escapeHtml(c.detail) + "</div>" + (c.fix ? '<div class="help">' + escapeHtml(c.fix) + "</div>" : "") + (!c.ok || c.name === "AI helper" ? aiExplainButton("health", c.name + ": " + c.detail + (c.fix ? " " + c.fix : "")) : "") + "</div></div>").join("");
 }
 
 async function loadAudio() {
@@ -225,6 +226,15 @@ function connectLogs() {
     const div = document.createElement("div");
     div.textContent = data.line || "";
     if (data.kind === "packet") div.className = "packet";
+    if (aiState.enabled) {
+      const explain = document.createElement("button");
+      explain.type = "button";
+      explain.className = "mini";
+      explain.textContent = "Explain";
+      explain.dataset.explain = "log";
+      explain.dataset.explainText = data.line || "";
+      div.appendChild(explain);
+    }
     log.appendChild(div);
     log.scrollTop = log.scrollHeight;
     if (data.level && typeof data.level.rec === "number") {
@@ -247,6 +257,7 @@ function showView(name) {
   if (name === "beacon" || name === "digi" || name === "igate") loadForms();
   if (name === "logs" || name === "audio") connectLogs();
   if (name === "send") refreshStatus();
+  if (name === "ai") loadAi();
 }
 
 const wizardSteps = ["Password", "Callsign", "Audio", "PTT", "Review"];
@@ -312,6 +323,7 @@ $("login-form").addEventListener("submit", async (event) => {
   showApp();
   const help = await api("/api/help");
   state.help = help.help || {};
+  await refreshAiFlag();
   await refreshStatus();
   if (!data.setup_complete) openWizard();
 });
@@ -436,3 +448,266 @@ $("wiz-next").addEventListener("click", async () => {
   renderWizard();
 });
 boot();
+
+async function refreshAiFlag() {
+  const data = await api("/api/ai/settings");
+  aiState.enabled = !!data.enabled;
+}
+
+/* ---------------------------------------------------------------- AI helper */
+
+const aiState = { enabled: false, history: [], controller: null, suggestion: null };
+
+function aiExplainButton(kind, text) {
+  if (!aiState.enabled || !text) return "";
+  return '<button type="button" class="mini" data-explain="' + escapeHtml(kind) + '" data-explain-text="' + escapeHtml(String(text).slice(0, 1500)) + '">Explain</button>';
+}
+
+function aiMessage(container, who, text, kind) {
+  const box = document.createElement("div");
+  box.className = "msg" + (kind ? " " + kind : "");
+  const label = document.createElement("span");
+  label.className = "who";
+  label.textContent = who;
+  const body = document.createElement("span");
+  body.textContent = text || "";
+  box.appendChild(label);
+  box.appendChild(body);
+  container.appendChild(box);
+  container.scrollTop = container.scrollHeight;
+  return body;
+}
+
+async function aiStream(path, body, onToken, onDone) {
+  if (aiState.controller) aiState.controller.abort();
+  const controller = new AbortController();
+  aiState.controller = controller;
+  let res;
+  try {
+    res = await fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": state.csrf },
+      body: JSON.stringify(body),
+      credentials: "same-origin",
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err.name !== "AbortError") onDone({ error: "Could not reach the dashboard." });
+    return;
+  }
+  if (res.status === 401) { showLogin(); return; }
+  if (!res.ok) {
+    let data = {};
+    try { data = await res.json(); } catch { data = {}; }
+    onDone({ error: data.error || "The AI helper could not answer." });
+    return;
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let finished = false;
+  const handle = (block) => {
+    let name = "message";
+    let data = "";
+    block.split("\n").forEach((line) => {
+      if (line.startsWith("event:")) name = line.slice(6).trim();
+      if (line.startsWith("data:")) data += line.slice(5).trim();
+    });
+    if (!data) return;
+    let payload = {};
+    try { payload = JSON.parse(data); } catch { return; }
+    if (name === "token") onToken(payload.text || "");
+    if (name === "done") { finished = true; onDone(payload); }
+    if (name === "error") { finished = true; onDone({ error: payload.error || "The AI helper stopped." }); }
+  };
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      buffer += decoder.decode(chunk.value, { stream: true });
+      let index;
+      while ((index = buffer.indexOf("\n\n")) >= 0) {
+        handle(buffer.slice(0, index));
+        buffer = buffer.slice(index + 2);
+      }
+    }
+  } catch (err) {
+    if (err.name === "AbortError") { onDone({ stopped: true }); return; }
+    onDone({ error: "The connection to the dashboard was lost." });
+    return;
+  }
+  if (!finished) onDone({ error: "The answer ended unexpectedly." });
+}
+
+function fillModels(models, selected) {
+  const select = $("ai-model");
+  const names = (models || []).map((m) => m.name);
+  if (selected && !names.includes(selected)) names.unshift(selected);
+  select.textContent = "";
+  const empty = document.createElement("option");
+  empty.value = "";
+  empty.textContent = names.length ? "Choose a model" : "Test the connection to list models";
+  select.appendChild(empty);
+  (names).forEach((name) => {
+    const option = document.createElement("option");
+    option.value = name;
+    const info = (models || []).find((m) => m.name === name);
+    option.textContent = info && info.parameter_size ? name + " (" + info.parameter_size + ")" : name;
+    select.appendChild(option);
+  });
+  select.value = selected || "";
+}
+
+function showAiState(data) {
+  aiState.enabled = !!data.enabled;
+  $("ai-state").textContent = data.enabled
+    ? "The AI helper is on. Model: " + (data.model || "none") + ". Address: " + data.url
+    : "The AI helper is off. Enter your Ollama address, test the connection, choose a model, then turn it on.";
+  document.querySelectorAll(".ai-only").forEach((el) => el.classList.toggle("hidden", !data.enabled));
+}
+
+async function loadAi() {
+  const data = await api("/api/ai/settings");
+  if (data.login_required) return;
+  $("ai-enabled").checked = !!data.enabled;
+  $("ai-url").value = data.url || data.default_url || "";
+  $("ai-timeout").value = data.timeout || "";
+  $("ai-token").value = "";
+  $("ai-clear-token").checked = false;
+  $("ai-token-state").textContent = data.token_set ? "A token is saved. Leave this blank to keep it." : "No token is saved. Most home setups do not need one.";
+  fillModels([], data.model || "");
+  showAiState(data);
+  if (data.enabled) loadAiContext();
+}
+
+async function loadAiContext() {
+  const data = await api("/api/ai/context");
+  $("ai-context").textContent = data.context || data.error || "No context available.";
+}
+
+function aiSettingsBody() {
+  const body = {
+    enabled: $("ai-enabled").checked,
+    url: $("ai-url").value.trim(),
+    model: $("ai-model").value,
+    clear_token: $("ai-clear-token").checked,
+  };
+  if ($("ai-timeout").value) body.timeout = $("ai-timeout").value;
+  if ($("ai-token").value.trim()) body.token = $("ai-token").value.trim();
+  return body;
+}
+
+$("ai-test").addEventListener("click", async () => {
+  $("ai-test-result").textContent = "Testing...";
+  const body = { url: $("ai-url").value.trim(), model: $("ai-model").value, clear_token: $("ai-clear-token").checked };
+  if ($("ai-token").value.trim()) body.token = $("ai-token").value.trim();
+  const data = await api("/api/ai/test", { method: "POST", body: JSON.stringify(body) });
+  $("ai-test-result").textContent = data.message || data.error || "No answer.";
+  if (data.models && data.models.length) fillModels(data.models, $("ai-model").value);
+});
+
+$("ai-save").addEventListener("click", async () => {
+  const data = await api("/api/ai/settings", { method: "POST", body: JSON.stringify(aiSettingsBody()) });
+  if (data.error) { $("ai-save-result").textContent = data.error; return; }
+  $("ai-save-result").textContent = data.message || "Saved.";
+  $("ai-token").value = "";
+  $("ai-clear-token").checked = false;
+  $("ai-token-state").textContent = data.token_set ? "A token is saved. Leave this blank to keep it." : "No token is saved. Most home setups do not need one.";
+  showAiState(data);
+  if (data.enabled) loadAiContext();
+});
+
+$("ai-ask").addEventListener("click", async () => {
+  const question = $("ai-question").value.trim();
+  if (!question) return;
+  $("ai-question").value = "";
+  const chat = $("ai-chat");
+  aiMessage(chat, "You", question, "user");
+  const answer = aiMessage(chat, "AI helper", "", "");
+  let text = "";
+  $("ai-ask").disabled = true;
+  await aiStream("/api/ai/chat", { kind: "chat", message: question, history: aiState.history.slice(-8) }, (piece) => {
+    text += piece;
+    answer.textContent = text;
+    chat.scrollTop = chat.scrollHeight;
+  }, (done) => {
+    if (done.error) { answer.textContent = done.error; answer.parentElement.classList.add("error"); return; }
+    if (done.stopped && !text) answer.textContent = "Stopped.";
+    aiState.history.push({ role: "user", content: question }, { role: "assistant", content: text });
+  });
+  $("ai-ask").disabled = false;
+});
+
+$("ai-stop").addEventListener("click", () => { if (aiState.controller) aiState.controller.abort(); });
+$("ai-clear").addEventListener("click", () => { $("ai-chat").textContent = ""; aiState.history = []; });
+
+$("ai-suggest").addEventListener("click", async () => {
+  const request = $("ai-request").value.trim();
+  if (!request) return;
+  const out = $("ai-suggest-answer");
+  out.textContent = "";
+  $("ai-suggest-diff").classList.add("hidden");
+  $("ai-suggest-open").classList.add("hidden");
+  $("ai-suggest-issues").textContent = "";
+  $("ai-suggest-note").textContent = "";
+  aiState.suggestion = null;
+  const answer = aiMessage(out, "AI helper", "", "");
+  let text = "";
+  $("ai-suggest").disabled = true;
+  await aiStream("/api/ai/suggest", { request }, (piece) => {
+    text += piece;
+    answer.textContent = text;
+  }, (done) => {
+    if (done.error) { answer.textContent = done.error; answer.parentElement.classList.add("error"); return; }
+    if (!done.proposed) { $("ai-suggest-note").textContent = done.note || "Nothing to preview."; return; }
+    const diff = $("ai-suggest-diff");
+    diff.textContent = done.diff || "No changes.";
+    diff.classList.remove("hidden");
+    $("ai-suggest-issues").innerHTML = (done.issues || []).map((i) => '<div class="issue ' + escapeHtml(i.level) + '">Line ' + escapeHtml(i.line || "-") + ": " + escapeHtml(i.message) + "</div>").join("");
+    $("ai-suggest-note").textContent = done.unchanged
+      ? "The proposed lines are already in the file."
+      : "Proposed lines: " + (done.lines || []).join(" | ") + ". Nothing has been saved. Review the diff before saving.";
+    if (!done.unchanged && !done.errors) {
+      aiState.suggestion = done.content || "";
+      $("ai-suggest-open").classList.remove("hidden");
+    }
+  });
+  $("ai-suggest").disabled = false;
+});
+
+$("ai-suggest-open").addEventListener("click", async () => {
+  if (aiState.suggestion == null) return;
+  const content = aiState.suggestion;
+  showView("config");
+  $("conf-text").value = content;
+  await previewConfig(content);
+  banner("This change was suggested by the AI helper. Read the diff carefully before saving. Nothing has been saved.", "");
+});
+
+async function explainWithAi(kind, text) {
+  if (!aiState.enabled) {
+    const settings = await api("/api/ai/settings");
+    aiState.enabled = !!settings.enabled;
+    if (!aiState.enabled) { banner("Turn on the AI helper on the AI helper page to use Explain.", ""); return; }
+  }
+  showView("ai");
+  const panel = $("ai-explain");
+  panel.classList.remove("hidden");
+  $("ai-explain-focus").textContent = text;
+  const out = $("ai-explain-answer");
+  out.textContent = "";
+  const answer = aiMessage(out, "AI helper", "", "");
+  let reply = "";
+  panel.scrollIntoView({ behavior: "smooth", block: "start" });
+  await aiStream("/api/ai/chat", { kind, text }, (piece) => {
+    reply += piece;
+    answer.textContent = reply;
+  }, (done) => {
+    if (done.error) { answer.textContent = done.error; answer.parentElement.classList.add("error"); }
+  });
+}
+
+document.body.addEventListener("click", (event) => {
+  const btn = event.target.closest("[data-explain]");
+  if (btn) explainWithAi(btn.dataset.explain, btn.dataset.explainText || "");
+});

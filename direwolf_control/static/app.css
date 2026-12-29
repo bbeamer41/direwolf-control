@@ -76,3 +76,13 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   input, select { font-size: 16px; }
   dialog { width: 94vw; }
 }
+
+.chat { display: flex; flex-direction: column; gap: .5rem; margin-top: .7rem; }
+.chat .msg { white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 12px; padding: .65rem .8rem; border: 1px solid var(--line); background: #0a1016; }
+.chat .msg.user { background: var(--panel-2); align-self: flex-end; max-width: 90%; }
+.chat .msg.error { color: #ffb4b4; border-color: #6a3034; }
+.chat .who { display: block; color: var(--muted); font-size: .75rem; margin-bottom: .2rem; }
+textarea.short { min-height: 90px; }
+pre.focus { max-height: 120px; }
+details summary { cursor: pointer; color: var(--accent-2); margin-top: .5rem; }
+button.mini { padding: .15rem .5rem; font-size: .75rem; border-radius: 8px; margin-left: .4rem; background: var(--panel-2); color: var(--accent-2); border: 1px solid var(--line); }

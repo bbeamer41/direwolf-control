@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import ax25, conf, system
+from . import ai, ax25, conf, system
 from .auth import RateLimit, Sessions, hash_password, load_env, verify_password, write_env
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -47,6 +47,9 @@ limiter = RateLimit()
 settings: dict[str, str] = {}
 SSE_LIMIT = 4
 sse_slots = threading.BoundedSemaphore(SSE_LIMIT)
+AI_STREAM_LIMIT = 2
+ai_slots = threading.BoundedSemaphore(AI_STREAM_LIMIT)
+ai_limiter = ai.RequestLimiter(limit=20, window=300)
 
 
 def client_allowed(addr: str) -> bool:
@@ -90,7 +93,7 @@ def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 
 class Handler(BaseHTTPRequestHandler):
     """Handle browser and API requests for one connection."""
-    server_version = "DirewolfControl/0.1.2"
+    server_version = "DirewolfControl/0.2.0"
     sys_version = ""
     timeout = 30
 
@@ -245,6 +248,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/events":
             self._events()
             return
+        if path == "/api/ai/settings":
+            self._json(ai_settings_payload())
+            return
+        if path == "/api/ai/context":
+            self._json({"context": station_context(), "enabled": ai.load_settings(STATE_DIR)["enabled"]})
+            return
         self._json({"error": "Not found."}, 404)
 
     def do_POST(self) -> None:
@@ -294,6 +303,18 @@ class Handler(BaseHTTPRequestHandler):
                 "error": "Setup is marked complete only after the configuration is saved.",
                 "setup_complete": setup_complete(),
             }, 409)
+            return
+        if path == "/api/ai/settings":
+            self._ai_save_settings(data)
+            return
+        if path == "/api/ai/test":
+            self._ai_test(data)
+            return
+        if path == "/api/ai/chat":
+            self._ai_chat(data, suggest=False)
+            return
+        if path == "/api/ai/suggest":
+            self._ai_chat(data, suggest=True)
             return
         if path == "/api/backup/preview":
             name = str(data.get("name", ""))
@@ -622,6 +643,223 @@ class Handler(BaseHTTPRequestHandler):
                 proc.kill()
 
 
+    # ------------------------------------------------------------ AI helper
+
+    def _ai_save_settings(self, data: dict) -> None:
+        """Save AI helper settings. The optional token is stored separately and never returned."""
+        current = ai.load_settings(STATE_DIR)
+        try:
+            values = ai.validate_settings(data, current)
+            token_change = None
+            if data.get("clear_token") is True:
+                token_change = ""
+            elif isinstance(data.get("token"), str) and data["token"].strip():
+                token_change = data["token"].strip()
+            if token_change is not None:
+                ai.save_token(STATE_DIR, token_change)
+            ai.save_settings(STATE_DIR, values)
+        except ai.AIError as exc:
+            self._json({"error": exc.message}, exc.status)
+            return
+        except OSError:
+            self._json({"error": "The AI settings could not be saved on this computer."}, 500)
+            return
+        payload = ai_settings_payload()
+        payload["ok"] = True
+        payload["message"] = "AI helper settings saved."
+        self._json(payload)
+
+    def _ai_test(self, data: dict) -> None:
+        """Test an Ollama address. Uses the typed address, or the saved one."""
+        url = data.get("url") if isinstance(data.get("url"), str) and data.get("url").strip() else ai.load_settings(STATE_DIR)["url"]
+        if isinstance(data.get("token"), str) and data["token"].strip():
+            token = data["token"].strip()
+        elif data.get("clear_token") is True:
+            token = ""
+        else:
+            token = ai.load_token(STATE_DIR)
+        result = ai.probe(url, token)
+        model = data.get("model") if isinstance(data.get("model"), str) else ai.load_settings(STATE_DIR)["model"]
+        if result.get("ok") and model and model not in {m["name"] for m in result["models"]}:
+            result["model_missing"] = True
+            result["message"] += f" The selected model {model} is not installed there."
+        self._json(result)
+
+    def _ai_chat(self, data: dict, suggest: bool) -> None:
+        """Stream an AI answer as Server-Sent Events. This never changes anything."""
+        settings = ai.load_settings(STATE_DIR)
+        if not settings["enabled"]:
+            self._json({"error": "The AI helper is turned off. Turn it on in the AI helper settings."}, 409)
+            return
+        if not settings["model"]:
+            self._json({"error": "Choose a model in the AI helper settings first."}, 409)
+            return
+        try:
+            target = ai.check_url(settings["url"])
+        except ai.AIError as exc:
+            self._json({"error": exc.message}, exc.status)
+            return
+        messages = build_ai_messages(data, suggest)
+        if isinstance(messages, str):
+            self._json({"error": messages}, 400)
+            return
+        if not ai_limiter.allow():
+            self._json({"error": "The AI helper has answered many questions recently. Wait a few minutes and try again."}, 429)
+            return
+        if not ai_slots.acquire(blocking=False):
+            self._json({"error": "The AI helper is already answering. Wait for it to finish."}, 429)
+            return
+        try:
+            self._ai_stream(target, settings, messages, suggest)
+        finally:
+            ai_slots.release()
+
+    def _ai_stream(self, target: dict, settings: dict, messages: list[dict], suggest: bool) -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Accel-Buffering", "no")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+
+        def event(name: str, payload: dict) -> None:
+            self.wfile.write(f"event: {name}\ndata: {json.dumps(payload)}\n\n".encode("utf-8"))
+            self.wfile.flush()
+
+        answer = []
+        try:
+            event("start", {"model": settings["model"]})
+            for piece in ai.chat_stream(target, settings["model"], messages, ai.load_token(STATE_DIR), float(settings["timeout"])):
+                answer.append(piece)
+                event("token", {"text": piece})
+            done: dict = {"ok": True}
+            if suggest:
+                done.update(suggestion_preview("".join(answer)))
+            event("done", done)
+        except ai.AIError as exc:
+            try:
+                event("error", {"error": exc.message})
+            except OSError:
+                pass
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+
+
+def recent_log_lines(count: int = 40) -> list[str]:
+    """Return recent Dire Wolf journal lines for the AI context. Read only."""
+    proc = system.run(["journalctl", "-u", "direwolf", "--no-pager", "-n", str(count), "-o", "short-iso"], timeout=8)
+    if proc.returncode != 0:
+        return []
+    return [line for line in proc.stdout.splitlines() if line.strip()][-count:]
+
+
+def station_context() -> str:
+    """Collect the masked configuration, health results, and recent logs for the AI."""
+    exists, text, err = system.read_conf()
+    health = health_payload().get("checks", [])
+    health = [c for c in health if c.get("name") != "AI helper"]
+    return ai.build_context(text if exists and not err else "", health, recent_log_lines())
+
+
+def ai_settings_payload() -> dict:
+    values = ai.load_settings(STATE_DIR)
+    values["token_set"] = ai.token_set(STATE_DIR)
+    values["default_url"] = ai.DEFAULT_URL
+    return values
+
+
+def ai_health_check() -> tuple:
+    """Return (name, ok, detail, fix) describing the AI helper for the health check."""
+    settings = ai.load_settings(STATE_DIR)
+    if not settings["enabled"]:
+        return ("AI helper", True, "Disabled. The AI helper is optional and turned off.", "")
+    result = ai.probe(settings["url"], ai.load_token(STATE_DIR), timeout=5)
+    if not result.get("reachable"):
+        return ("AI helper", False, "Enabled, but Ollama is not reachable. " + result["message"],
+                "Open AI helper, check the Ollama address, and use Test connection.")
+    names = {m["name"] for m in result.get("models", [])}
+    if not settings["model"] or settings["model"] not in names:
+        chosen = settings["model"] or "(none)"
+        return ("AI helper", False, f"Ollama is reachable, but the selected model {chosen} is missing.",
+                "Open AI helper and choose one of the installed models.")
+    return ("AI helper", True, f"Reachable. Ollama {result.get('version', '')}, model {settings['model']}.", "")
+
+
+EXPLAIN_KINDS = {
+    "health": "Explain this health check result. Say what it means, whether it matters, and how to fix it step by step.",
+    "issue": "Explain this configuration check message from the editor. Say what is wrong and how to fix it.",
+    "directive": "Explain this Dire Wolf configuration directive: what it does, common values, and anything a newcomer should be careful about.",
+    "log": "Explain this Dire Wolf log or decoded packet line. Say what each part means.",
+}
+
+MAX_QUESTION = 2000
+MAX_FOCUS = 1500
+
+
+def build_ai_messages(data: dict, suggest: bool):
+    """Build the chat messages, or return an error string."""
+    context = station_context()
+    system_text = ai.SYSTEM_PROMPT + "\n\n" + context
+    if suggest:
+        request = str(data.get("request", "")).strip()
+        if not request:
+            return "Describe the change you want first."
+        if len(request) > MAX_QUESTION:
+            return "That request is too long."
+        return [
+            {"role": "system", "content": system_text + "\n\n" + ai.SUGGEST_PROMPT},
+            {"role": "user", "content": request},
+        ]
+    kind = str(data.get("kind", "chat"))
+    messages = [{"role": "system", "content": system_text}]
+    if kind in EXPLAIN_KINDS:
+        focus = str(data.get("text", "")).strip()
+        if not focus:
+            return "There is nothing to explain."
+        focus = ai.remove_passcodes(focus[:MAX_FOCUS])
+        messages.append({"role": "user", "content": EXPLAIN_KINDS[kind] + "\n\n" + focus})
+        return messages
+    if kind != "chat":
+        return "Unknown question type."
+    history = data.get("history")
+    if isinstance(history, list):
+        for item in history[-8:]:
+            if isinstance(item, dict) and item.get("role") in {"user", "assistant"} and isinstance(item.get("content"), str):
+                messages.append({"role": item["role"], "content": ai.remove_passcodes(item["content"][:MAX_QUESTION])})
+    question = str(data.get("message", "")).strip()
+    if not question:
+        return "Type a question first."
+    if len(question) > MAX_QUESTION:
+        return "That question is too long."
+    messages.append({"role": "user", "content": question})
+    return messages
+
+
+def suggestion_preview(answer: str) -> dict:
+    """Turn proposed lines in an AI answer into the normal validated diff preview.
+
+    Nothing is saved. The user reviews the diff and saves it through the editor.
+    """
+    proposals = ai.parse_suggestion(answer, conf.KNOWN_DIRECTIVES)
+    if not proposals:
+        return {"proposed": False, "note": "The answer did not contain configuration lines, so there is nothing to preview."}
+    exists, current, err = system.read_conf()
+    if err:
+        return {"proposed": False, "note": friendly_conf_error(err)}
+    proposed = conf.replace_directives(current, proposals)
+    issues = conf.validate(proposed)
+    return {
+        "proposed": True,
+        "lines": [line for lines in proposals.values() for line in lines],
+        "content": conf.mask_iglogin(proposed),
+        "diff": conf.unified_diff(conf.mask_iglogin(current), conf.mask_iglogin(proposed), conf_path()),
+        "issues": [i.as_dict() for i in issues],
+        "errors": sum(1 for i in issues if i.level == "error"),
+        "unchanged": current == proposed,
+    }
+
+
 def restore_masked_passcode(proposed: str, current: str) -> str:
     """Replace an unchanged passcode placeholder with the passcode from the current active IGLOGIN line."""
     current_login = None
@@ -803,6 +1041,7 @@ def health_payload() -> dict:
         holders or "No process currently has a sound device or the Digirig serial port open.",
         "If Graywolf or another program is using the Digirig, only one program should own the radio at a time. Do not stop Graywolf from here unless you mean to.",
     )
+    add(*ai_health_check())
     return {"checks": checks, "digirig": digirig, "state": state}
 
 

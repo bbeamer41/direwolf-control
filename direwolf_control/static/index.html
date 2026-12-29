@@ -39,6 +39,7 @@
       <button data-view="igate" type="button">iGate</button>
       <button data-view="send" type="button">Send</button>
       <button data-view="logs" type="button">Live logs</button>
+      <button data-view="ai" type="button">AI helper</button>
     </nav>
     <div id="banner" class="banner hidden"></div>
 
@@ -118,6 +119,70 @@
         <label><input id="send-auth" type="checkbox" style="width:auto"> I am authorizing an on-air transmission</label>
         <div class="row" style="margin-top:.8rem"><button type="button" id="send-go" disabled>Send</button></div>
         <p id="send-result" class="muted"></p>
+      </div>
+    </section>
+
+
+    <section id="view-ai" class="view hidden">
+      <div class="card">
+        <h2>AI helper</h2>
+        <p class="muted">Ask questions about your station. The helper uses Ollama, which runs AI models on your own computer or another computer on your network. It can explain things and suggest changes, but it cannot change settings, start Dire Wolf, or transmit. It can be wrong, so always read the diff before saving. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/ai-assistant.md" target="_blank" rel="noopener noreferrer">Read the AI helper guide</a></p>
+        <p id="ai-state" class="help"></p>
+      </div>
+
+      <div class="card">
+        <h3>Settings</h3>
+        <label><input id="ai-enabled" type="checkbox" style="width:auto"> Turn on the AI helper</label>
+        <label for="ai-url">Ollama address</label>
+        <input id="ai-url" placeholder="http://127.0.0.1:11434" spellcheck="false">
+        <p class="help">Use http://127.0.0.1:11434 if Ollama runs on this computer. For another computer on your home network or Tailscale, use its address, for example http://192.168.1.50:11434. Only local addresses are allowed.</p>
+        <div class="row" style="margin-top:.7rem"><button type="button" class="secondary" id="ai-test">Test connection</button></div>
+        <p id="ai-test-result" class="help"></p>
+        <label for="ai-model">Model</label>
+        <select id="ai-model"><option value="">Test the connection to list models</option></select>
+        <label for="ai-timeout">Timeout in seconds (optional)</label>
+        <input id="ai-timeout" type="number" min="5" max="600" placeholder="120">
+        <label for="ai-token">Access token (optional)</label>
+        <input id="ai-token" type="password" autocomplete="off" placeholder="Only needed if Ollama is behind a proxy that requires a token">
+        <p class="help" id="ai-token-state"></p>
+        <label><input id="ai-clear-token" type="checkbox" style="width:auto"> Remove the saved token</label>
+        <div class="row" style="margin-top:.8rem"><button type="button" id="ai-save">Save settings</button></div>
+        <p id="ai-save-result" class="help"></p>
+      </div>
+
+      <div class="card ai-only">
+        <h3>Ask about my station</h3>
+        <details>
+          <summary>What the AI sees</summary>
+          <p class="help">This is the station information sent with your questions. Passcodes are removed.</p>
+          <pre id="ai-context">Open this box to load it.</pre>
+        </details>
+        <div id="ai-chat" class="chat" aria-live="polite"></div>
+        <label for="ai-question">Your question</label>
+        <textarea id="ai-question" class="short" maxlength="2000" placeholder="For example: Why is my receive level low?"></textarea>
+        <div class="row" style="margin-top:.7rem">
+          <button type="button" id="ai-ask">Ask</button>
+          <button type="button" class="secondary" id="ai-stop">Stop</button>
+          <button type="button" class="secondary" id="ai-clear">Clear chat</button>
+        </div>
+        <div id="ai-explain" class="hidden">
+          <h3>Explanation</h3>
+          <pre id="ai-explain-focus" class="focus"></pre>
+          <div id="ai-explain-answer" class="chat" aria-live="polite"></div>
+        </div>
+      </div>
+
+      <div class="card ai-only">
+        <h3>Suggest a config change</h3>
+        <p class="muted">Describe a change. The helper proposes configuration lines, and the dashboard shows them in the normal diff preview. Nothing is saved until you review the diff and save it yourself.</p>
+        <label for="ai-request">What should change?</label>
+        <textarea id="ai-request" class="short" maxlength="2000" placeholder="For example: Set my callsign to N0CALL-10"></textarea>
+        <div class="row" style="margin-top:.7rem"><button type="button" id="ai-suggest">Suggest a change</button></div>
+        <div id="ai-suggest-answer" class="chat" aria-live="polite"></div>
+        <p id="ai-suggest-note" class="help"></p>
+        <pre id="ai-suggest-diff" class="hidden"></pre>
+        <div id="ai-suggest-issues"></div>
+        <div class="row"><button type="button" class="secondary hidden" id="ai-suggest-open">Open in the configuration editor</button></div>
       </div>
     </section>
 
