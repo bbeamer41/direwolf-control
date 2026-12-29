@@ -37,12 +37,17 @@ Each milestone ships as its own GitHub release, with docs updated in the same re
 - Propose-only write tools: config saves, starts, stops, restarts, and anything that transmits become pending requests the operator approves on the dashboard.
 - Per-agent tokens that are scoped and revocable.
 
-## v1.0: Stable release
+## v1.0: Stable release (gated)
 
-- Move or rebuild radiopi5 as a second station once it is reachable.
-- GitHub Actions CI: tests, link check, and lint on every push.
-- A one-line installer and screenshots in the docs.
-- A full security review before calling it stable.
+There is no 1.0 until the full station works on radiopi5, is fully secured, and is set up end to end. Every release before that stays 0.x. Version 1.0 ships only when all of these are true:
+
+- [ ] Dire Wolf and the LinBPQ BBS are running on radiopi5 with its radio, on the air and working.
+- [ ] The dashboard is deployed on radiopi5.
+- [ ] The security review is done and every finding is fixed.
+- [ ] The leftover hardening items are closed.
+- [ ] CI is green.
+- [ ] A newcomer install has been tested from scratch on a Raspberry Pi.
+- [ ] The documentation is complete.
 
 ## Ongoing
 
