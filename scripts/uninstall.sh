@@ -42,6 +42,7 @@ if [ -L /usr/local/bin/direwolf-control ]; then
 fi
 rm -f /etc/systemd/system/direwolf-control.service
 rm -rf /opt/direwolf-control /usr/local/lib/direwolf-control
+rm -rf /opt/packetbeam /usr/local/lib/packetbeam
 
 systemctl daemon-reload
 visudo -c
