@@ -126,7 +126,7 @@ def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 
 class Handler(BaseHTTPRequestHandler):
     """Handle browser and API requests for one connection."""
-    server_version = "PacketBeam/0.4.5"
+    server_version = "PacketBeam/0.4.6"
     sys_version = ""
     timeout = 30
 

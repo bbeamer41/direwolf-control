@@ -188,6 +188,17 @@ The helper preserves the existing owner and permissions on later saves.
 
 The dashboard service cannot write to the system directories directly (`ProtectSystem=full`), cannot read home directories (`ProtectHome=yes`), and has its own temporary directory. It does not enable `NoNewPrivileges`, because that setting would prevent the limited sudo commands from working.
 
+
+The helper called through sudo runs in the same filesystem restrictions. `ReadWritePaths=` allows it to write to `/etc/packetbeam`, `/var/lib/packetbeam`, the existing `/etc/direwolf.conf`, and `/opt/linbpq`. The last two are optional, so the dashboard also starts when Dire Wolf or LinBPQ has no configuration file. The rest of `/etc`, `/usr`, and `/boot` remains read-only.
+
+When the directory containing the Dire Wolf configuration is read-only, the helper backs up the existing file, writes the new content to a temporary file in `/etc/packetbeam`, and then writes it into the existing configuration file and syncs it to disk. If that write fails, the helper tries to restore the previous content. If the configuration file does not exist, or was created after the dashboard started, the helper uses a short-lived systemd unit to save only that configuration path.
+
+An administrator can verify these writes on scratch files from a copy of the repository:
+
+~~~bash
+sudo ./scripts/selftest-writes.sh
+~~~
+
 ## Browser protections
 
 Every normal response includes:

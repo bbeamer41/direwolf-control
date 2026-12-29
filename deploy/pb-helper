@@ -8,9 +8,12 @@ This helper never starts or stops Dire Wolf.
 """
 from __future__ import annotations
 
+import errno
+import fcntl
 import os
 import re
 import stat
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -120,8 +123,147 @@ def _write_exclusive(path: Path, data: bytes, mode: int) -> None:
         os.close(fd)
 
 
+def _pwrite_all(fd: int, data: bytes) -> None:
+    """Write data to the beginning of an open file, truncate it, and sync it to disk."""
+    view = memoryview(data)
+    offset = 0
+    while view:
+        written = os.pwrite(fd, view, offset)
+        if written <= 0:
+            raise OSError("short write")
+        offset += written
+        view = view[written:]
+    os.ftruncate(fd, len(data))
+    os.fsync(fd)
+
+
+def _read_fd(fd: int) -> bytes:
+    chunks = []
+    offset = 0
+    while True:
+        chunk = os.pread(fd, 65536, offset)
+        if not chunk:
+            return b"".join(chunks)
+        chunks.append(chunk)
+        offset += len(chunk)
+
+
+# Used only when the Dire Wolf configuration file is missing, or was created after
+# the dashboard started, and its parent directory is read-only in the service.
+_DELEGATED_CONF = r"""import os, stat, sys, tempfile
+staged, dest, mode, uid, gid, create_only = sys.argv[1:]
+with open(staged, "rb") as f:
+    data = f.read()
+
+def check():
+    try:
+        info = os.lstat(dest)
+    except FileNotFoundError:
+        return
+    if not stat.S_ISREG(info.st_mode):
+        raise OSError("refusing to write a symlink or a non-regular file")
+
+check()
+parent = os.path.dirname(dest)
+fd, tmp = tempfile.mkstemp(prefix=".direwolf.conf.packetbeam.", suffix=".tmp", dir=parent)
+try:
+    try:
+        view = memoryview(data)
+        while view:
+            n = os.write(fd, view)
+            if n <= 0:
+                raise OSError("short write")
+            view = view[n:]
+        os.fchown(fd, int(uid), int(gid))
+        os.fchmod(fd, int(mode))
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    check()
+    if create_only == "1":
+        os.link(tmp, dest, follow_symlinks=False)
+        os.unlink(tmp)
+    else:
+        os.replace(tmp, dest)
+finally:
+    if os.path.lexists(tmp):
+        os.unlink(tmp)
+"""
+
+
+def _delegate_conf_write(staged: Path, path: Path, mode: int, uid: int, gid: int, create_only: bool) -> None:
+    """Atomically save the fixed Dire Wolf configuration path through a temporary systemd unit."""
+    proc = subprocess.run(
+        ["/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--collect",
+         "--property=ProtectSystem=full",
+         "--property=ReadWritePaths=" + str(path.parent),
+         "--property=ProtectHome=yes", "--property=PrivateTmp=yes",
+         "/usr/bin/python3", "-I", "-c", _DELEGATED_CONF,
+         str(staged), str(path), str(mode), str(uid), str(gid), "1" if create_only else "0"],
+        capture_output=True, timeout=12, check=False,
+    )
+    if proc.returncode != 0:
+        raise OSError("could not save the configuration through systemd")
+
+
+def _write_conf_in_protected_dir(path: Path, data: bytes, mode: int, uid: int, gid: int) -> None:
+    """Save Dire Wolf configuration when systemd keeps its parent directory read-only.
+
+    The new content is staged and synced in the root-owned PacketBeam settings
+    directory first. An existing writable file is then rewritten in place.
+    If the file is missing, or was created after the dashboard service started,
+    a short-lived systemd unit saves that one configuration file atomically.
+    """
+    staging_dir = ENV.parent
+    if _is_symlink(staging_dir):
+        raise OSError("refusing to use a symlink staging directory")
+    staged = staging_dir / f".direwolf.conf.{os.getpid()}.{time.time_ns()}.pending"
+    _write_exclusive(staged, data, 0o600)
+    try:
+        staged_data = _read_regular(staged)
+        if _is_symlink(path):
+            raise OSError("refusing to write through a symlink")
+        if not path.exists():
+            _delegate_conf_write(staged, path, mode, uid, gid, create_only=True)
+            return
+        try:
+            fd = os.open(path, os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+        except OSError as exc:
+            if exc.errno != errno.EROFS:
+                raise
+            _delegate_conf_write(staged, path, mode, uid, gid, create_only=False)
+            return
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+                raise OSError("configuration is not a single regular file")
+            current = os.lstat(path)
+            if (current.st_dev, current.st_ino) != (info.st_dev, info.st_ino):
+                raise OSError("configuration changed while saving")
+            original = _read_fd(fd)
+            try:
+                _pwrite_all(fd, staged_data)
+            except OSError:
+                try:
+                    _pwrite_all(fd, original)
+                except OSError:
+                    pass
+                raise
+        finally:
+            os.close(fd)
+    finally:
+        try:
+            staged.unlink()
+        except OSError:
+            pass
+
+
 def write_conf() -> int:
-    """Back up the current configuration, then atomically replace it with data from standard input.
+    """Back up the current configuration, then replace it with data from standard input.
+
+    Normally the file is replaced atomically. If its parent directory is read-only
+    under systemd, an existing file is rewritten in place from a synced staging file.
 
     If the backup fails, the live file is left unchanged. The replacement keeps
     the original file's owner and permissions, and its name is printed to the caller.
@@ -169,18 +311,23 @@ def write_conf() -> int:
 
     tmp = path.with_name(f".{path.name}.dwctl.{os.getpid()}.tmp")
     try:
-        if tmp.exists() or _is_symlink(tmp):
-            os.unlink(tmp)
-        _write_exclusive(tmp, data, mode)
-        os.chown(tmp, uid, gid)
-        os.replace(tmp, path)
-    except OSError:
+        try:
+            if tmp.exists() or _is_symlink(tmp):
+                os.unlink(tmp)
+            _write_exclusive(tmp, data, mode)
+            os.chown(tmp, uid, gid)
+            os.replace(tmp, path)
+        except OSError as exc:
+            if exc.errno != errno.EROFS:
+                raise
+            _write_conf_in_protected_dir(path, data, mode, uid, gid)
+    except (OSError, subprocess.TimeoutExpired) as exc:
         try:
             if tmp.exists() and not _is_symlink(tmp):
                 os.unlink(tmp)
         except OSError:
             pass
-        print("Could not save the configuration.", file=sys.stderr)
+        print(f"Could not save the configuration: {type(exc).__name__}.", file=sys.stderr)
         return 1
     print(backup.name)
     return 0

@@ -21,6 +21,7 @@ Each milestone ships as its own GitHub release, with docs updated in the same re
 - **v0.4.4**: default password on new installations, with a required password change at first sign-in.
 
 - **v0.4.5**: polish pass over the BBS tools, password flow, installer, and uninstall script.
+- **v0.4.6**: fix password and configuration saves under systemd protection.
 
 ## v0.5: AI on the BBS
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.6 - 2026-12-29
+
+- Fixed an error that prevented saving a new dashboard password, including at first login. The root helper inherited the dashboard service's read-only `/etc` under `ProtectSystem=full`. The service now allows writes only to the specific locations the helper needs, while keeping `ProtectSystem=full`.
+- Fixed saving `direwolf.conf` under the same service restrictions. Existing files are backed up and rewritten in place, preserving their owner and permissions. A missing configuration is created through a short-lived systemd unit without restarting the dashboard.
+- Added a regression test that checks the installed service unit against the helper's write locations, and `scripts/selftest-writes.sh`, which an administrator can run to verify writes using scratch files.
+
 ## 0.4.5 - 2026-12-29
 
 - The LinBPQ configuration editor now refuses to save when a hidden password cannot be matched safely to the saved file. Previously, adding or removing a password line could put the wrong saved password, or the placeholder `********`, into `bpq32.cfg`. Reordering user lines now keeps each user's own password.

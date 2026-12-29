@@ -17,6 +17,13 @@ RestartSec=2
 # sudo is required for the narrow helper and systemctl rules, so NoNewPrivileges stays off.
 NoNewPrivileges=no
 ProtectSystem=full
+# The sudo helper runs in this same sandbox. Only these paths are writable.
+# A leading "-" means the path may be absent, for example when LinBPQ is not installed.
+# /etc/direwolf.conf itself is writable; /etc remains read-only.
+ReadWritePaths=/etc/packetbeam
+ReadWritePaths=/var/lib/packetbeam
+ReadWritePaths=-/etc/direwolf.conf
+ReadWritePaths=-/opt/linbpq
 ProtectHome=yes
 PrivateTmp=yes
 ProtectKernelTunables=yes
