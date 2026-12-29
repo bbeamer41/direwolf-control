@@ -63,3 +63,16 @@ td, th { text-align: left; padding: .4rem .3rem; border-bottom: 1px solid var(--
 .steps { display: flex; gap: .4rem; flex-wrap: wrap; margin-bottom: .8rem; }
 .steps span { padding: .25rem .55rem; border-radius: 99px; background: var(--panel-2); color: var(--muted); font-size: .8rem; }
 .steps span.on { color: #06231a; background: var(--accent); }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, a:focus-visible {
+  outline: 2px solid var(--accent-2);
+  outline-offset: 2px;
+}
+@media (max-width: 700px) {
+  .wrap { padding: .8rem; }
+  .top { align-items: flex-start; flex-direction: column; }
+  nav { gap: .3rem; }
+  nav button, .row button { min-height: 44px; }
+  textarea { min-height: 220px; font-size: 16px; }
+  input, select { font-size: 16px; }
+  dialog { width: 94vw; }
+}

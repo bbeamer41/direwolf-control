@@ -393,13 +393,13 @@ $("wiz-next").addEventListener("click", async () => {
   if (state.wizard === 2 && $("wiz-audio")) state.wizAudio = $("wiz-audio").value;
   if (state.wizard === 3 && $("wiz-ptt")) state.wizPtt = $("wiz-ptt").value;
   if (state.wizard === wizardSteps.length - 1) {
+    $("wizard").close();
     if (state.wizContent) {
-      $("wizard").close();
       showView("config");
       $("conf-text").value = state.wizContent;
       await previewConfig(state.wizContent);
+      banner("Review the diff and save it. Setup stays unfinished until the configuration is saved. Dire Wolf is not started.", "");
     }
-    await api("/api/wizard/complete", { method: "POST", body: "{}" });
     return;
   }
   state.wizard += 1;
