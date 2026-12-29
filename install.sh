@@ -301,7 +301,7 @@ if [ -n "$saved" ]; then
   PORT="$saved"
 fi
 echo "Open http://$(hostname -I | awk '{print $1}'):${PORT} from your LAN or Tailscale."
-echo "Service: packetbeam.service. Command: packetbeam (packetbeam remains as an alias for one release)."
+echo "Service: packetbeam.service. Command: packetbeam (direwolf-control remains as an alias for one release)."
 echo "Read the initial password with: sudo cat $ETC/initial-password"
 echo "Change it later with: sudo packetbeam set-password"
 echo "This installer did not start Dire Wolf."
