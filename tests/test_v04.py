@@ -104,12 +104,10 @@ class HardeningV04Tests(unittest.TestCase):
             httpd.shutdown()
             httpd.server_close()
 
-    def test_sudoers_has_no_read_backup_star_wildcard(self):
+    def test_sudoers_allows_only_the_helper_without_argument_patterns(self):
         text = SUDOERS.read_text(encoding="utf-8")
-        self.assertNotIn("read-backup *", text)
-        self.assertIn("read-backup direwolf.conf.[0-9]", text)
-        self.assertIn("read-backup bpq32.cfg.[0-9]", text)
-        self.assertIn("pb-helper bbs-stats", text)
+        self.assertIn("NOPASSWD: /usr/local/lib/packetbeam/pb-helper\n", text)
+        self.assertNotIn("[0-9]", text)
 
     def test_uninstall_script_exists_and_executable(self):
         self.assertTrue(UNINSTALL.is_file())

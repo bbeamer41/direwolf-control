@@ -290,8 +290,35 @@ PY
 fi
 
 install -d "${OWN_ROOT[@]}" -m 0750 "$SUDOERS_DIR"
-install "${OWN_ROOT[@]}" -m 0440 "$ROOT/deploy/sudoers-packetbeam" "$SUDOERS_DIR/direwolfctl"
-visudo -cf "$SUDOERS_DIR/direwolfctl"
+# Validate the new rules before replacing the working ones.
+# sudo ignores files in sudoers.d whose names contain a dot.
+SUDOERS_NEW="$(mktemp "$SUDOERS_DIR/.packetbeam-new.XXXXXX")"
+if ! install "${OWN_ROOT[@]}" -m 0440 "$ROOT/deploy/sudoers-packetbeam" "$SUDOERS_NEW" ||
+   ! visudo -cf "$SUDOERS_NEW"; then
+  rm -f -- "$SUDOERS_NEW"
+  echo "Could not install the sudo rules in $SUDOERS_DIR/direwolfctl: the new rules in $ROOT/deploy/sudoers-packetbeam could not be copied or failed the visudo check (see above). The previous rules were kept. Make sure sudo is installed and use a complete PacketBeam download, then run the installer again." >&2
+  exit 1
+fi
+SUDOERS_OLD=""
+if [ -e "$SUDOERS_DIR/direwolfctl" ] && [ ! -L "$SUDOERS_DIR/direwolfctl" ]; then
+  SUDOERS_OLD="$(mktemp "$SUDOERS_DIR/.packetbeam-old.XXXXXX")"
+  cp -p -- "$SUDOERS_DIR/direwolfctl" "$SUDOERS_OLD"
+fi
+mv -f -- "$SUDOERS_NEW" "$SUDOERS_DIR/direwolfctl"
+if ! visudo -c; then
+  if [ -n "$SUDOERS_OLD" ]; then
+    mv -f -- "$SUDOERS_OLD" "$SUDOERS_DIR/direwolfctl"
+    restored="The previous PacketBeam rules were restored."
+  else
+    rm -f -- "$SUDOERS_DIR/direwolfctl"
+    restored="The new PacketBeam rules were removed."
+  fi
+  echo "Could not enable the sudo rules in $SUDOERS_DIR/direwolfctl: visudo -c reported a problem (see above). $restored Fix the file named above with sudo visudo, then run the installer again." >&2
+  exit 1
+fi
+if [ -n "$SUDOERS_OLD" ]; then
+  rm -f -- "$SUDOERS_OLD"
+fi
 
 # Tighten LinBPQ's mail and log directories if LinBPQ is installed.
 if [ -d /opt/linbpq ] && [ ! -L /opt/linbpq ] && id linbpq >/dev/null 2>&1; then
@@ -584,8 +611,19 @@ else
   install_linbpq
 fi
 
+SELFTEST_RC=0
+if [ -z "$PREFIX" ]; then
+  echo
+  echo "Checking dashboard permissions..."
+  "$BIN/packetbeam" self-test || SELFTEST_RC=$?
+fi
+
 echo
-echo "PacketBeam is installed."
+if [ "$SELFTEST_RC" -eq 0 ]; then
+  echo "PacketBeam is installed."
+else
+  echo "PacketBeam is installed, but some dashboard permissions need attention."
+fi
 # Report the port the dashboard will actually use.
 saved="$(saved_port "$ETC/control.env" || true)"
 if [ -n "$saved" ]; then
@@ -606,3 +644,8 @@ echo "Summary:"
 echo "  PacketBeam: installed, dashboard service restarted"
 echo "  Dire Wolf:  $DW_STATE"
 echo "  LinBPQ:     $BPQ_STATE"
+if [ "$SELFTEST_RC" -ne 0 ]; then
+  echo "PacketBeam's permission self-test failed with exit code $SELFTEST_RC. The dashboard is installed, but some of its controls will not work." >&2
+  echo "See the FAIL lines above, then run sudo packetbeam self-test to check again." >&2
+  exit 1
+fi

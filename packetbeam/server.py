@@ -126,7 +126,7 @@ def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 
 class Handler(BaseHTTPRequestHandler):
     """Handle browser and API requests for one connection."""
-    server_version = "PacketBeam/0.4.9"
+    server_version = "PacketBeam/0.4.10"
     sys_version = ""
     timeout = 30
 
@@ -353,7 +353,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"help": HELP, "guide": GUIDE})
             return
         if path == "/api/backups":
-            self._json({"backups": system.list_backups()})
+            self._json({"backups": [b for b in system.list_backups() if b.startswith("direwolf.conf.")]})
             return
         if path == "/api/events":
             self._events()
@@ -1732,7 +1732,7 @@ def config_payload(reveal: bool) -> dict:
         "content": shown,
         "masked": not reveal,
         "issues": [i.as_dict() for i in conf.validate(text)],
-        "backups": system.list_backups(),
+        "backups": [b for b in system.list_backups() if b.startswith("direwolf.conf.")],
     }
 
 
@@ -1856,6 +1856,8 @@ def health_payload() -> dict:
         holders or "No process currently has a sound device or the Digirig serial port open.",
         "If Graywolf or another program is using the Digirig, only one program should own the radio at a time. Do not stop Graywolf from here unless you mean to.",
     )
+    from . import selftest
+    add(*selftest.health_check())
     add(*ai_health_check())
     add(*responder_health_check())
     for row in linbpq_health_checks():
@@ -1896,6 +1898,8 @@ def friendly_service_error(message: str, service: str = "Dire Wolf") -> str:
 def friendly_conf_error(message: str) -> str:
     """Keep the original configuration error and explain missing sudo permissions."""
     if "sudo" in message.lower():
+        if "sudo packetbeam self-test" in message:
+            return message
         return (errors.end(message) +
                 " The dashboard uses its configuration helper through sudo. Check /etc/sudoers.d/direwolfctl.")
     return message or f"The dashboard could not read {conf_path()}, and the helper gave no reason. {errors.LOG_HINT}"
@@ -2183,13 +2187,16 @@ def _main(argv: list[str]) -> int:
             print("Usage: sudo packetbeam set-password", file=sys.stderr)
             return 2
         return set_password()
+    if argv and argv[0] == "self-test":
+        from . import selftest
+        return selftest.cli(argv[1:])
     if argv and argv[0] == "reset-password":
         return reset_password(argv[1:])
     if argv and argv[0] in {"-h", "--help", "help"}:
-        print("Usage: packetbeam [serve|set-password|reset-password --default]")
+        print("Usage: packetbeam [serve|self-test|set-password|reset-password --default]")
         return 0
     if argv and argv != ["serve"]:
-        print(f"Unknown command for PacketBeam: {argv[0]}. Usage: packetbeam [serve|set-password|reset-password --default]", file=sys.stderr)
+        print(f"Unknown command for PacketBeam: {argv[0]}. Usage: packetbeam [serve|self-test|set-password|reset-password --default]", file=sys.stderr)
         return 2
     serve()
     return 0

@@ -36,6 +36,7 @@ packetbeam.service  (user: direwolfctl)
 | `packetbeam/auth.py` | Password hashing, sessions, rate limiting, and reading the settings file. |
 | `packetbeam/conf.py` | Parsing, validating, masking, diffing, and editing `direwolf.conf`. |
 | `packetbeam/system.py` | Commands and system information: services, audio, USB, serial devices, ports. |
+| `packetbeam/selftest.py` | Checks the service account's sudo permissions without changing anything. |
 | `packetbeam/ai.py` | Optional Ollama client: address guard, settings, token storage, streaming chat, context, and suggestion parsing. |
 | `packetbeam/ax25.py` | Building AX.25 UI frames and wrapping them for KISS. |
 | `packetbeam/static/` | The browser interface: `index.html`, `app.css`, `app.js`. |
@@ -131,6 +132,7 @@ python3 scripts/check_links.py
 | --- | --- |
 | `tests/test_core.py` | Configuration parsing, masking, passwords, address allowlist, packet encoding. |
 | `tests/test_review.py` | The root helper in a temporary directory, sessions, and rate limits. |
+| `tests/test_sudo0410.py` | Sudo rules, permission self-test, backup restrictions, and sudo errors. |
 | `tests/test_http.py` | A local test server: login, CSRF, logout, saving, service confirmation, and sending. |
 | `tests/test_ai.py` | The AI address guard, settings, token handling, context masking, suggestion previews, and streaming against a mock Ollama server. |
 

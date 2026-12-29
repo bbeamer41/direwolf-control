@@ -426,12 +426,16 @@ def write_conf() -> int:
     return 0
 
 
+def _valid_backup_name(name: str) -> bool:
+    return bool(BACKUP_RE.fullmatch(name) or BPQ_BACKUP_RE.fullmatch(name))
+
+
 def list_backups() -> int:
-    """Print backup names, newest first."""
+    """Print Dire Wolf and LinBPQ backup names, grouped by file and newest first."""
     if not BACKUPS.exists() or _is_symlink(BACKUPS):
         return 0
     names = sorted(
-        (p.name for p in BACKUPS.iterdir() if BACKUP_RE.fullmatch(p.name) and not _is_symlink(p)),
+        (p.name for p in BACKUPS.iterdir() if _valid_backup_name(p.name) and not _is_symlink(p)),
         reverse=True,
     )
     for name in names:
@@ -441,12 +445,19 @@ def list_backups() -> int:
 
 def read_backup(name: str) -> int:
     """Print one backup after validating its name."""
-    if not BACKUP_RE.fullmatch(name):
-        print("The backup name is not valid. Choose a backup from the list in the dashboard.", file=sys.stderr)
+    if not _valid_backup_name(name):
+        print(f"Could not read a backup from {BACKUPS}: the backup name is not valid. "
+              "Only timestamped direwolf.conf or bpq32.cfg backup names are accepted, and paths are refused. "
+              "Choose a backup from the list in the dashboard.", file=sys.stderr)
         return 2
+    if _is_symlink(BACKUPS):
+        print(f"Could not read a backup from {BACKUPS}: the backup directory is a symbolic link. "
+              "Replace it with a regular directory, or reinstall PacketBeam.", file=sys.stderr)
+        return 1
     path = BACKUPS / name
     if _is_symlink(path) or not path.is_file():
-        print(f"The backup {path} was not found or is a symbolic link. Choose another backup from the list.", file=sys.stderr)
+        print(f"Could not read the backup {path}: the file was not found, is not a regular file, or is a symbolic link. "
+              "Choose another backup from the list.", file=sys.stderr)
         return 1
     try:
         data = _read_regular(path)
@@ -734,10 +745,12 @@ def bbs_stats() -> int:
 def main() -> int:
     """Dispatch only the exact commands and argument counts this helper supports."""
     if os.geteuid() != 0:
-        print("This helper must run as root.", file=sys.stderr)
+        print("Could not run the PacketBeam helper: it must run as root. "
+               "Use the dashboard, or run sudo packetbeam self-test to check the sudo rules.", file=sys.stderr)
         return 1
     if len(sys.argv) < 2:
-        print("Missing command.", file=sys.stderr)
+        print("Could not run the PacketBeam helper: no command was given. "
+               "Use the dashboard, or reinstall PacketBeam if the dashboard and helper versions differ.", file=sys.stderr)
         return 2
     cmd = sys.argv[1]
     extra = sys.argv[2:]

@@ -19,10 +19,38 @@ HELPER = "/usr/local/lib/packetbeam/pb-helper"
 UNIT = "direwolf.service"
 
 
+SUDO_FIX = (
+    "Run sudo packetbeam self-test on this computer to see which commands are blocked. "
+    "To restore the rules in /etc/sudoers.d/direwolfctl, run sudo ./install.sh from the PacketBeam source again."
+)
+
+
+def _with_sudo_fix(proc: subprocess.CompletedProcess) -> str:
+    """Explain a sudo failure with the command that was attempted."""
+    args = list(proc.args) if isinstance(proc.args, (list, tuple)) else []
+    command = args[2:] if args[1:2] == ["-n"] else args[1:]
+    shown = " ".join(command) if command else "the requested command"
+    detail = (proc.stderr or "").strip() or f"sudo exited with code {proc.returncode} without an error message"
+    if "sudo packetbeam self-test" in detail:
+        return detail
+    return (f"Could not run {shown} as root through sudo: {errors.end(detail)} "
+            f"The command may be missing from the sudo rules, or the helper may be missing or misconfigured. "
+            + SUDO_FIX)
+
+
+def sudo_denied(stderr: str) -> bool:
+    """Return whether sudo itself refused to run a command (classic sudo and sudo-rs)."""
+    for line in (stderr or "").splitlines():
+        low = line.strip().lower()
+        if low.startswith("sudo:") or low.startswith("sorry, user "):
+            return True
+    return False
+
+
 def run(args: list[str], timeout: float = 8, input_text: str | None = None) -> subprocess.CompletedProcess:
     """Run a command from an argument list without a shell, capturing its output and enforcing a timeout."""
     try:
-        return subprocess.run(
+        proc = subprocess.run(
             args,
             input=input_text,
             text=True,
@@ -32,6 +60,9 @@ def run(args: list[str], timeout: float = 8, input_text: str | None = None) -> s
             timeout=timeout,
             check=False,
         )
+        if proc.returncode != 0 and args and Path(args[0]).name == "sudo" and sudo_denied(proc.stderr or ""):
+            proc.stderr = errors.redact(_with_sudo_fix(proc))
+        return proc
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(args, 124, "", f"{Path(args[0]).name} did not finish in time ({timeout:g} seconds). Check whether the command is still running or the service is busy, then try again.")
     except OSError as exc:
@@ -83,6 +114,8 @@ def unit_state() -> dict:
 def _failure(proc: subprocess.CompletedProcess, action: str) -> str:
     """Describe a failed system command using only its error output."""
     detail = (proc.stderr or "").strip()
+    if sudo_denied(detail) or "sudo packetbeam self-test" in detail:
+        return errors.redact(f"{action}: {_with_sudo_fix(proc)}")
     if not detail or errors.is_bare(detail):
         suffix = f" ({detail})" if detail else ""
         detail = (f"The command exited with code {proc.returncode} without explaining why{suffix}. "
@@ -143,8 +176,9 @@ def list_backups() -> list[str]:
 
 def read_backup(name: str) -> tuple[bool, str]:
     """Read a backup after checking that its name matches the helper's naming scheme."""
-    if not re.fullmatch(r"direwolf\.conf\.[0-9]{8}-[0-9]{6}(?:-[0-9]{1,3})?", name):
-        return False, "The backup name is not valid. Choose a direwolf.conf backup from the list in the dashboard."
+    if not re.fullmatch(r"(?:direwolf\.conf|bpq32\.cfg)\.[0-9]{8}-[0-9]{6}(?:-[0-9]{1,3})?", name):
+        return False, ("Could not read the backup from /var/lib/packetbeam/backups: the backup name is not valid. "
+                       "Choose a direwolf.conf or bpq32.cfg backup from the list in the dashboard.")
     proc = run(["sudo", "-n", HELPER, "read-backup", name], timeout=10)
     if proc.returncode != 0:
         return False, _failure(proc, f"Could not read the backup {name}")

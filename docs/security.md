@@ -113,19 +113,20 @@ If you also use this account for remote administration over SSH, install only th
 /usr/bin/systemctl stop packetbeam.service
 /usr/bin/systemctl restart packetbeam.service
 /usr/bin/systemctl --no-pager status packetbeam.service
-/usr/local/lib/packetbeam/pb-helper read-conf
-/usr/local/lib/packetbeam/pb-helper write-conf
-/usr/local/lib/packetbeam/pb-helper list-backups
-/usr/local/lib/packetbeam/pb-helper read-backup *
-/usr/local/lib/packetbeam/pb-helper holders
-/usr/local/lib/packetbeam/pb-helper update-hash
+/usr/local/lib/packetbeam/pb-helper
 /usr/bin/journalctl -u direwolf --no-pager -n 300 -o short-iso
 /usr/bin/journalctl -u direwolf -f --no-pager -n 80 -o short-iso
+/usr/bin/systemctl start linbpq.service
+/usr/bin/systemctl stop linbpq.service
+/usr/bin/systemctl restart linbpq.service
+/usr/bin/systemctl --no-pager status linbpq.service
 ~~~
 
 `--no-pager` prevents the status and journal commands from opening a text viewer, which could otherwise be used to run other commands.
 
-The wildcard on `read-backup` is limited by the helper: it accepts exactly one backup name, and the name must match the expected timestamp format.
+The dashboard may run the root helper, and the helper itself decides which commands to accept. This works with both classic sudo and sudo-rs, the default on newer Ubuntu releases. sudo-rs does not support patterns inside command arguments, and earlier PacketBeam versions used such patterns for backup names, which stopped backup previews from working.
+
+The helper rejects unknown commands and extra arguments. For `read-backup`, it accepts exactly one timestamped `direwolf.conf` or `bpq32.cfg` backup name. It refuses paths, other files, and symbolic links. The installer checks the new sudo rules with `visudo` before installing them, and restores the previous rules if the final check fails.
 
 ## The root helper
 
@@ -135,8 +136,8 @@ The wildcard on `read-backup` is limited by the helper: it accepts exactly one b
 | --- | --- |
 | `read-conf` | Reads the Dire Wolf configuration. |
 | `write-conf` | Validates the input size, backs up the current file, and writes the new file. |
-| `list-backups` | Lists backup names. |
-| `read-backup NAME` | Reads one backup. |
+| `list-backups` | Lists Dire Wolf and LinBPQ backup names. |
+| `read-backup NAME` | Reads one Dire Wolf or LinBPQ backup. |
 | `holders` | Lists programs that have sound, USB serial, or hidraw devices open. |
 | `update-hash` | Stores a new password hash. |
 
@@ -192,6 +193,14 @@ The dashboard service cannot write to the system directories directly (`ProtectS
 The helper called through sudo runs in the same filesystem restrictions. `ReadWritePaths=` allows it to write to `/etc/packetbeam`, `/var/lib/packetbeam`, the existing `/etc/direwolf.conf`, and `/opt/linbpq`. The last two are optional, so the dashboard also starts when Dire Wolf or LinBPQ has no configuration file. The rest of `/etc`, `/usr`, and `/boot` remains read-only.
 
 When the directory containing the Dire Wolf configuration is read-only, the helper backs up the existing file, writes the new content to a temporary file in `/etc/packetbeam`, and then writes it into the existing configuration file and syncs it to disk. If that write fails, the helper tries to restore the previous content. If the configuration file does not exist, or was created after the dashboard started, the helper uses a short-lived systemd unit to save only that configuration path. That temporary unit runs with `ProtectSystem=strict`, so the whole filesystem is read-only except the directory containing the configuration file. This allows it to create `/etc/direwolf.conf` itself. LinBPQ saves use the same fallback if `/opt/linbpq` is read-only. The dashboard service itself still runs with `ProtectSystem=full`.
+
+To check that the dashboard account can run all of its privileged commands:
+
+~~~bash
+sudo packetbeam self-test
+~~~
+
+The installer runs this check automatically at the end of every installation and upgrade. The check switches to the `direwolfctl` account, so running it as root does not hide a missing permission. It reads the current configurations and the newest backup of each type without displaying their contents. For saving commands, it sends deliberately invalid input that the helper rejects before writing anything. It only asks sudo whether service start, stop, and restart commands are allowed; it does not run them. The Health check page also checks the helper permissions.
 
 An administrator can verify these writes on scratch files from a copy of the repository:
 

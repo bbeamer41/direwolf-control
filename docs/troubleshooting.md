@@ -185,6 +185,18 @@ Saving does not restart Dire Wolf. Select **Restart** on the **Status** page whe
 - The Ubuntu service sends Dire Wolf's output to the journal. If your service redirects output to a file, the dashboard cannot see it.
 - Close extra dashboard tabs if there are too many live log connections.
 
+## Backup preview or another dashboard control is denied by sudo
+
+Messages such as `sudo: I'm sorry direwolfctl. I'm afraid I can't do that` or `is not allowed to execute` mean that sudo refused the dashboard's request. Run:
+
+~~~bash
+sudo packetbeam self-test
+sudo visudo -c
+sudo -l -U direwolfctl
+~~~
+
+The self-test lists every command as PASS or FAIL. It does not change settings, start services, or transmit. If the rules are missing or out of date, run `sudo ./install.sh` again from an up-to-date copy of PacketBeam. The installer keeps your settings and passwords.
+
 ## Useful journal commands
 
 ~~~bash

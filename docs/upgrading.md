@@ -48,6 +48,8 @@ PacketBeam is installed.
 This installer did not start Dire Wolf.
 ~~~
 
+At the end, the installer runs `sudo packetbeam self-test` to verify the dashboard's permissions. If any check fails, the output names the command and explains what to do.
+
 Restarting the dashboard signs you out. Sign in again with the same password.
 
 ### Install a specific release

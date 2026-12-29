@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.10 - 2026-12-29
+
+- Fixed backup previews on systems that use sudo-rs, including Ubuntu 26.04. sudo-rs treated the digit patterns in PacketBeam's old sudo rules as literal text and refused to open backups. The new sudo rule works with both sudo and sudo-rs. The root helper still rejects unknown commands, paths, and symbolic links.
+- Fixed listing and previewing LinBPQ backups. The LinBPQ page previously showed no backups, even though each save created one. Each page now shows only its own backups.
+- Added `sudo packetbeam self-test`. It checks every privileged command as the dashboard's service account without changing settings or controlling services. The installer runs it automatically, and the Health check page shows whether the dashboard has permission to use its helper.
+- The installer now validates new sudo rules before replacing the old ones, and validates the complete sudo configuration with `visudo -c`.
+- Sudo errors now name the operation and command, explain why it failed, and tell you how to check and repair the permissions.
+- Upgrading keeps existing settings and passwords, and does not start or restart Dire Wolf or LinBPQ.
+
 ## 0.4.9 - 2026-12-29
 
 - Fixed saving the first `direwolf.conf` when the file did not exist yet, such as when finishing the setup wizard on a new machine. The temporary systemd unit used for this save could not create a file directly in `/etc`. It now uses a restricted sandbox that allows writes to the configuration directory, both for creating a missing file and for updating a file created after the dashboard started.
