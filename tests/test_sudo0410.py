@@ -3,6 +3,7 @@ import ast
 import contextlib
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -235,6 +236,44 @@ class SelfTestTests(unittest.TestCase):
         with mock.patch.object(system, "HELPER", "/nonexistent-packetbeam/pb-helper"):
             self.assertFalse(selftest.check_helper_files(report))
         self.assertIn("/nonexistent-packetbeam/pb-helper", report.messages[0])
+
+    def test_installed_command_ignores_another_copy_in_current_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            other = base / "packetbeam"
+            other.mkdir()
+            (other / "__init__.py").write_text("raise RuntimeError('wrong copy')\n")
+            wrapper = base / "packetbeam-cli"
+            source = (ROOT / "deploy/packetbeam").read_text()
+            wrapper.write_text(source.replace("/opt/packetbeam", str(ROOT)))
+            proc = subprocess.run(["sh", str(wrapper), "--help"], cwd=base,
+                                  capture_output=True, text=True, timeout=10)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("self-test", proc.stdout)
+
+            child = base / "runuser"
+            child.write_text('#!/bin/sh\nshift 3\nexec "$@"\n')
+            child.chmod(0o755)
+            real_run = subprocess.run
+            def launch(args, **kwargs):
+                result = real_run([str(child), *args[1:]], **kwargs, capture_output=True, text=True)
+                self.assertNotIn("No module named", result.stderr)
+                self.assertNotIn("wrong copy", result.stderr)
+                self.child_result = result
+                return result
+
+            # Start the child as a non-service user: it should reach the CLI and
+            # explain which account is required, proving the module was loaded.
+            uid = os.geteuid()
+            fake_service = type("Account", (), {"pw_uid": uid + 100000})()
+            with mock.patch.object(selftest.shutil, "which", return_value=str(child)), \
+                    mock.patch.object(selftest.pwd, "getpwnam", return_value=fake_service), \
+                    mock.patch.object(selftest.os, "geteuid", return_value=0), \
+                    mock.patch.object(selftest.subprocess, "run", side_effect=launch):
+                self.assertEqual(selftest.cli([]), 1)
+            if uid != 0:
+                self.assertIn("Could not run the self-test:", self.child_result.stderr)
+                self.assertRegex(self.child_result.stderr, "must run as root or as|service account direwolfctl does not exist")
 
     def test_cli_rejects_arguments(self):
         err = io.StringIO()

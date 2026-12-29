@@ -1,3 +1,9 @@
 #!/bin/sh
-export PYTHONPATH=/opt/packetbeam
-exec /usr/bin/python3 -m packetbeam "$@"
+# Always run the installed PacketBeam, even when the current directory contains
+# another copy of the source code.
+exec /usr/bin/python3 -I -c '
+import runpy
+import sys
+sys.path.insert(0, "/opt/packetbeam")
+runpy.run_module("packetbeam", run_name="__main__", alter_sys=True)
+' "$@"

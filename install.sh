@@ -615,7 +615,7 @@ SELFTEST_RC=0
 if [ -z "$PREFIX" ]; then
   echo
   echo "Checking dashboard permissions..."
-  "$BIN/packetbeam" self-test || SELFTEST_RC=$?
+  (cd / && "$BIN/packetbeam" self-test) || SELFTEST_RC=$?
 fi
 
 echo

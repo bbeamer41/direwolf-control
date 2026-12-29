@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.11 - 2026-12-29
+
+- Fixed the permission self-test failing when the installer ran it from a PacketBeam source directory that other users could not read. The `packetbeam` command now always uses the installed copy of PacketBeam.
+
 ## 0.4.10 - 2026-12-29
 
 - Fixed backup previews on systems that use sudo-rs, including Ubuntu 26.04. sudo-rs treated the digit patterns in PacketBeam's old sudo rules as literal text and refused to open backups. The new sudo rule works with both sudo and sudo-rs. The root helper still rejects unknown commands, paths, and symbolic links.

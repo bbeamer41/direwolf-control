@@ -254,7 +254,10 @@ def cli(argv: list[str]) -> int:
                "LC_ALL=C.UTF-8", "PYTHONDONTWRITEBYTECODE=1", f"PYTHONPATH={app}"]
         try:
             return subprocess.run([runuser, "-u", SERVICE_USER, "--", *env,
-                                   sys.executable, "-m", "packetbeam", "self-test"],
+                                   sys.executable, "-I", "-c",
+                                   "import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); "
+                                   "runpy.run_module('packetbeam', run_name='__main__', alter_sys=True)",
+                                   app, "self-test"],
                                   cwd=app, check=False).returncode
         except OSError as exc:
             print(errors.describe(f"Could not run the self-test as {SERVICE_USER} with {runuser}", exc,
