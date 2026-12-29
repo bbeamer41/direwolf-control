@@ -253,7 +253,9 @@ def chat_stream(target: dict, model: str, messages: list[dict], token: str, time
     """
     body = {"model": model, "messages": messages, "stream": True, "options": {"temperature": 0.3}}
     deadline = time.monotonic() + timeout
-    conn, resp = _open(target, "POST", "/api/chat", body, token, min(timeout, 30))
+    # Wait up to the configured timeout for the first response. A cold model can take
+    # longer than 30 seconds to load and read the station context.
+    conn, resp = _open(target, "POST", "/api/chat", body, token, timeout)
     total = 0
     try:
         while True:
