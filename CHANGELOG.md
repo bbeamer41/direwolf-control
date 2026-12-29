@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2 - 2026-12-29
+
+- Fixed the **On-air test** page, whose send button built an incomplete request that the dashboard rejected. The dashboard now builds the test frame from the `MYCALL` saved in `direwolf.conf`, sends it to `TEST` with no digipeater path, and uses the text `TEST de <MYCALL>` by default. The page shows the packet before sending.
+- The server now also refuses an on-air test frame unless `direwolf.conf` has an active `PTT` line. The existing authorization, Dire Wolf running, and `N0CALL` checks still apply.
+- Added tests for the test frame and for the regular APRS message and raw packet forms.
+
 ## 0.4.1 - 2026-12-29
 
 - Replaced personal callsigns and other station-specific details in the repository, including tests and examples, with generic placeholders such as `N0CALL`. A test now fails if the personal callsign is added back to the tracked files.

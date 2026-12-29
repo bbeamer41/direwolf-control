@@ -120,7 +120,7 @@ The **Send** page transmits a packet over the radio. The radio must be connected
 4. Check **I am authorizing an on-air transmission**.
 5. Select **Send**.
 
-An APRS message from this page uses the path `WIDE1-1`.
+An APRS message from this page uses the path `WIDE1-1`. A raw packet uses only the digipeater path written in that packet, and a packet without a path goes out directly.
 
 A raw packet uses **TNC2** format:
 

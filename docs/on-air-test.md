@@ -20,7 +20,7 @@ The dashboard checks these items read-only:
 
 1. **Monitor the frequency**: confirm you are the licensed control operator at the radio, the radio is tuned to the right frequency (or connected to a dummy load) at low power, and the channel is clear.
 2. **PTT and audio readiness**: review your `PTT`, `TXDELAY`, and `TXTAIL` settings, and be ready to stop Dire Wolf immediately if PTT sticks or audio sounds distorted.
-3. **Station ID and short test frame**: only enabled after Steps 1 and 2 are checked, Dire Wolf is running with an active `PTT` line, and you check the explicit transmit authorization box. Sends a single short test packet through the standard gated `/api/send` path.
+3. **Station ID and short test frame**: only enabled after Steps 1 and 2 are checked, Dire Wolf is running with an active `PTT` line, and you check the explicit transmit authorization box. The dashboard builds a single short test packet from the `MYCALL` saved in `direwolf.conf`. By default it is `N0CALL-7>TEST:TEST de N0CALL-7`, with your own callsign in place of `N0CALL-7`, sent directly on channel 0 with no digipeater path. You can change the destination or the text (up to 67 plain characters). The page and the confirmation dialog show the packet before anything is sent. It goes through the standard gated `/api/send` path, which also requires an active `PTT` line for this test frame.
 4. **Verify and finish**: confirm the radio keyed cleanly and returned to receive promptly, and verify clean decode on a second receiver or local digipeater.
 
 ---
