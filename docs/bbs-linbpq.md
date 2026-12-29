@@ -24,7 +24,7 @@ A BBS station usually uses one callsign with different SSIDs (the number after t
 
 An alias is a short name that other stations can use instead of the callsign. LinBPQ allows at most **6 characters** for the node alias, `NODEALIAS`. For example, `NODE` or `MYNODE` works, but a 7-character alias is rejected when LinBPQ starts. The dashboard and its setup wizard check this length. The wizard also limits the BBS and chat aliases to 6 characters.
 
-A port description, the `ID=` line inside a `PORT` block, should be 30 characters or fewer. LinBPQ truncates longer descriptions. For example: `ID=144.990 1200bd Dire Wolf`.
+A port description, the `ID=` line inside a `PORT` block, should be 30 characters or fewer. LinBPQ truncates longer descriptions. For example: `ID=145.000 1200bd Dire Wolf`.
 
 Dire Wolf still needs its own `MYCALL`. When LinBPQ uses Dire Wolf through KISS, Dire Wolf passes on the frames LinBPQ builds, so Dire Wolf's `MYCALL` is not put on those packets. The proposed configuration sets it to the node callsign, so anything Dire Wolf might send itself is identified as the node.
 

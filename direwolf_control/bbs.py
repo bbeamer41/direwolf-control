@@ -22,7 +22,7 @@ DEFAULTS = {
     "bbs_alias": "BBS",
     "chat_call": "N0CALL-12",
     "chat_alias": "CHAT",
-    "frequency": "144.990",
+    "frequency": "145.000",
     "locator": "",
     "audio": "plughw:CARD=Device,DEV=0",
     "ptt": "",
@@ -78,7 +78,7 @@ def validate_station(data: dict) -> dict:
         raise BBSError("The aliases must be different from each other.")
     freq = _clean(values["frequency"])
     if not FREQ_RE.fullmatch(freq):
-        raise BBSError("Enter the frequency in MHz, for example 144.990.")
+        raise BBSError("Enter the frequency in MHz, for example 145.000.")
     out["frequency"] = freq
     locator = _clean(values["locator"]).upper()
     if locator and not LOCATOR_RE.fullmatch(locator):

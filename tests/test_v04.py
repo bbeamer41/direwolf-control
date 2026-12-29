@@ -47,7 +47,7 @@ ENDPORT
 
 PORT
  PORTNUM=2
- ID=144.990 1200bd Dire Wolf
+ ID=145.000 1200bd Dire Wolf
  TYPE=ASYNC
  PROTOCOL=KISS
  IPADDR=127.0.0.1
@@ -166,7 +166,7 @@ class BpqEditorAndActivityTests(unittest.TestCase):
         with self.assertRaises(bbs.BBSError):
             bbs.apply_bpq_fields(SAMPLE_BPQ, {"kiss": {"persist": "999"}})
         with self.assertRaises(bbs.BBSError):
-            bbs.apply_bpq_fields(SAMPLE_BPQ, {"locator": "EM13\u2028BAD"})
+            bbs.apply_bpq_fields(SAMPLE_BPQ, {"locator": "AA00\u2028BAD"})
 
     def test_parse_direwolf_activity_and_mheard(self):
         logs = [
@@ -189,9 +189,9 @@ class BpqEditorAndActivityTests(unittest.TestCase):
 
     def test_connect_instructions(self):
         parsed = bbs.parse_bpq(SAMPLE_BPQ)
-        info = bbs.connect_instructions(parsed, "144.990")
+        info = bbs.connect_instructions(parsed, "145.000")
         self.assertEqual(info["node_call"], "N0CALL-7")
-        self.assertTrue(any("144.990" in s for s in info["steps"]))
+        self.assertTrue(any("145.000" in s for s in info["steps"]))
         self.assertTrue(any("C N0CALL-7" in s for s in info["steps"]))
 
     def test_helper_bbs_stats_reads_files_safely(self):

@@ -98,7 +98,7 @@ class HttpTests(unittest.TestCase):
              mock.patch.object(server.system, "unit_state", return_value={"running": False, "installed": True}):
             status, _, body = self.call(
                 "/api/config/save",
-                {"content": "MYCALL K5LEB\n", "confirm": True},
+                {"content": "MYCALL N0CALL\n", "confirm": True},
                 cookie=cookie,
                 csrf=csrf,
             )
@@ -115,12 +115,12 @@ class HttpTests(unittest.TestCase):
 
     def test_send_requires_authorization_and_running(self):
         cookie, csrf, _ = self.login()
-        status, _, _ = self.call("/api/send", {"kind": "packet", "packet": "K5LEB>APRS:hi"}, cookie=cookie, csrf=csrf)
+        status, _, _ = self.call("/api/send", {"kind": "packet", "packet": "N0CALL>APRS:hi"}, cookie=cookie, csrf=csrf)
         self.assertEqual(status, 400)
         with mock.patch.object(server.system, "unit_state", return_value={"running": False}):
             status, _, _ = self.call(
                 "/api/send",
-                {"kind": "packet", "packet": "K5LEB>APRS:hi", "authorize_transmission": True},
+                {"kind": "packet", "packet": "N0CALL>APRS:hi", "authorize_transmission": True},
                 cookie=cookie,
                 csrf=csrf,
             )
@@ -131,7 +131,7 @@ class HttpTests(unittest.TestCase):
         with mock.patch.object(server.system, "read_conf", return_value=(True, "MYCALL N0CALL\n", "")):
             status, _, body = self.call(
                 "/api/forms/preview",
-                {"lines": {"MYCALL": ["MYCALL K5LEB\nPTT /dev/ttyUSB0 RTS"]}},
+                {"lines": {"MYCALL": ["MYCALL N0CALL\nPTT /dev/ttyUSB0 RTS"]}},
                 cookie=cookie,
                 csrf=csrf,
             )

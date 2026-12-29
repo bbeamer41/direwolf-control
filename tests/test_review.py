@@ -38,13 +38,13 @@ class HelperTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_write_creates_backup_and_replaces_content(self):
-        stdin = io.BytesIO(b"MYCALL K5LEB\n")
+        stdin = io.BytesIO(b"MYCALL N0CALL\n")
         with mock.patch.object(self.helper.sys, "stdin", mock.Mock(buffer=stdin)):
             with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
                 rc = self.helper.write_conf()
                 name = out.getvalue().strip()
         self.assertEqual(rc, 0)
-        self.assertEqual(self.conf.read_text(encoding="utf-8"), "MYCALL K5LEB\n")
+        self.assertEqual(self.conf.read_text(encoding="utf-8"), "MYCALL N0CALL\n")
         backup = self.dir / "backups" / name
         self.assertTrue(backup.is_file())
         self.assertEqual(backup.read_text(encoding="utf-8"), "MYCALL N0CALL\n")
@@ -56,7 +56,7 @@ class HelperTests(unittest.TestCase):
         target.write_text("MYCALL N0CALL\n", encoding="utf-8")
         self.conf.unlink()
         self.conf.symlink_to(target)
-        stdin = io.BytesIO(b"MYCALL K5LEB\n")
+        stdin = io.BytesIO(b"MYCALL N0CALL\n")
         with mock.patch.object(self.helper.sys, "stdin", mock.Mock(buffer=stdin)):
             rc = self.helper.write_conf()
         self.assertEqual(rc, 2)
@@ -68,7 +68,7 @@ class HelperTests(unittest.TestCase):
 
     def test_same_second_backups_are_unique(self):
         names = []
-        for text in (b"MYCALL K5LEB\n", b"MYCALL K5LEB-1\n"):
+        for text in (b"MYCALL N0CALL\n", b"MYCALL N0CALL-1\n"):
             stdin = io.BytesIO(text)
             with mock.patch.object(self.helper.sys, "stdin", mock.Mock(buffer=stdin)):
                 with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
@@ -111,13 +111,13 @@ class FormInjectionTests(unittest.TestCase):
     def test_replace_keeps_internal_newline_if_not_rejected_earlier(self):
         # The HTTP layer rejects line breaks. This documents that a newline
         # inside a replacement would otherwise become a second directive.
-        updated = conf.replace_directives("MYCALL N0CALL\n", {"MYCALL": ["MYCALL K5LEB\nPTT /dev/ttyUSB0 RTS"]})
+        updated = conf.replace_directives("MYCALL N0CALL\n", {"MYCALL": ["MYCALL N0CALL\nPTT /dev/ttyUSB0 RTS"]})
         self.assertIn("PTT /dev/ttyUSB0 RTS", updated)
 
 
 class MaskTests(unittest.TestCase):
     def test_commented_passcode_masked(self):
-        masked = conf.mask_iglogin("# IGLOGIN K5LEB 12345\n")
+        masked = conf.mask_iglogin("# IGLOGIN N0CALL 12345\n")
         self.assertNotIn("12345", masked)
         self.assertIn("********", masked)
 

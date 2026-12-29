@@ -29,10 +29,10 @@ Each milestone ships as its own GitHub release, with docs updated in the same re
 
 ## v1.0: Stable release (gated)
 
-There is no 1.0 until the full station works on radiopi5, is fully secured, and is set up end to end. Every release before that stays 0.x. Version 1.0 ships only when all of these are true:
+There is no 1.0 until the full station works on the Raspberry Pi, is fully secured, and is set up end to end. Every release before that stays 0.x. Version 1.0 ships only when all of these are true:
 
-- [ ] Dire Wolf and the LinBPQ BBS are running on radiopi5 with its radio, on the air and working.
-- [ ] The dashboard is deployed on radiopi5.
+- [ ] Dire Wolf and the LinBPQ BBS are running on the Raspberry Pi with its radio, on the air and working.
+- [ ] The dashboard is deployed on the Raspberry Pi.
 - [ ] The security review is done and every finding is fixed.
 - [ ] The leftover hardening items are closed.
 - [ ] CI is green.

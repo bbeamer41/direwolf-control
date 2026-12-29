@@ -935,7 +935,7 @@ function renderBbsStep() {
     + bbsField("bbs-bbs-alias", "BBS alias", b.bbs_alias, "BBS")
     + bbsField("bbs-chat-call", "Chat callsign", b.chat_call, "N0CALL-12")
     + bbsField("bbs-chat-alias", "Chat alias", b.chat_alias, "CHAT")
-    + bbsField("bbs-frequency", "Frequency in MHz", b.frequency || "144.990", "144.990")
+    + bbsField("bbs-frequency", "Frequency in MHz", b.frequency || "145.000", "145.000")
     + bbsField("bbs-locator", "Locator (grid square, optional)", b.locator, "AA00AA")
     + '<label><input id="bbs-map" type="checkbox" class="check-inline"' + (b.publish_locator ? " checked" : "") + '> Show this node on the public BPQ node map (otherwise LOCATOR=NONE)</label>'
     + '<label><input id="bbs-rx" type="checkbox" class="check-inline"' + (b.receive_only === false ? "" : " checked") + "> Receive-only first run (leave out PTT so the radio cannot be keyed)</label>"

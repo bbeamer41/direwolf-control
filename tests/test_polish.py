@@ -93,7 +93,7 @@ class HelperWriteTests(unittest.TestCase):
         def short_write(fd, data):
             return real_write(fd, bytes(data[:3]))
 
-        data = ("MYCALL K5LEB\n" + "# comment line\n" * 50).encode()
+        data = ("MYCALL N0CALL\n" + "# comment line\n" * 50).encode()
         with self.feed(data), mock.patch.object(self.helper.os, "write", side_effect=short_write):
             rc = self.helper.write_conf()
         self.assertEqual(rc, 0)
