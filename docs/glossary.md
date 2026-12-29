@@ -27,8 +27,7 @@
 | **Journal** | The system log kept by systemd. Read it with `journalctl`. |
 | **KISS** | A simple protocol for passing packets between a program and a TNC. Dire Wolf listens for KISS on port 8001 by default. |
 | **LAN** | Local area network. Your home or office network. |
-| **Ollama** | A free program that runs AI language models on your own computer. The optional AI helper can use it. |
-| **llama.cpp** | A free program that runs AI language models from a model file. Its `llama-server` program is the second backend the optional AI helper can use. |
+| **Ollama** | A free program that runs AI language models on your own computer. The optional AI helper uses it. |
 | **Passcode** | A number tied to a callsign that lets a station upload packets to APRS-IS. It is different from the dashboard password. |
 | **Path** | The digipeaters a packet asks to repeat it, for example `WIDE1-1,WIDE2-1`. |
 | **PTT** | Push to talk. The control that switches a radio into transmit. |

@@ -36,7 +36,7 @@ direwolf-control.service  (user: direwolfctl)
 | `direwolf_control/auth.py` | Password hashing, sessions, rate limiting, and reading the settings file. |
 | `direwolf_control/conf.py` | Parsing, validating, masking, diffing, and editing `direwolf.conf`. |
 | `direwolf_control/system.py` | Commands and system information: services, audio, USB, serial devices, ports. |
-| `direwolf_control/ai.py` | Optional AI client with two backends, Ollama and llama.cpp (llama-server), behind one small interface: address guard, settings, secret storage, streaming chat, context, and suggestion parsing. |
+| `direwolf_control/ai.py` | Optional Ollama client: address guard, settings, token storage, streaming chat, context, and suggestion parsing. |
 | `direwolf_control/ax25.py` | Building AX.25 UI frames and wrapping them for KISS. |
 | `direwolf_control/static/` | The browser interface: `index.html`, `app.css`, `app.js`. |
 | `direwolf_control/__init__.py` | Package version. |
@@ -77,7 +77,7 @@ Most routes call `system.py`, which runs commands as argument lists. No command 
 
 ## AI helper
 
-`direwolf_control/ai.py` talks to the AI server with `http.client`, pinned to an address checked by `check_url`. The backend classes `OllamaBackend` (native `/api/version`, `/api/tags`, and streaming `/api/chat`) and `LlamaCppBackend` (`/health`, `/v1/models`, and streaming `/v1/chat/completions` as Server-Sent Events) share the same `check_url`, `probe`, and `chat_stream` methods. `chat_stream` in the module picks the backend from the checked target, so the chat panel, Explain, suggestions, and the responder work with either. The selected backend is stored in `ai.json`, which also remembers each backend's address and model. A trailing `/v1` on a llama.cpp address is removed before requests are built.
+`direwolf_control/ai.py` talks to Ollama with `http.client`, pinned to an address checked by `check_url`.
 
 | Route | Purpose |
 | --- | --- |
@@ -133,7 +133,6 @@ python3 scripts/check_links.py
 | `tests/test_review.py` | The root helper in a temporary directory, sessions, and rate limits. |
 | `tests/test_http.py` | A local test server: login, CSRF, logout, saving, service confirmation, and sending. |
 | `tests/test_ai.py` | The AI address guard, settings, token handling, context masking, suggestion previews, and streaming against a mock Ollama server. |
-| `tests/test_llamacpp.py` | The llama.cpp backend against a mock llama-server: health and loading, models, streaming chat, the API key header, redirects, size limits, errors, separate secret files, the health check, and the responder in dry-run. |
 
 The tests mock service actions and use temporary files. They must never start the real Dire Wolf service or write to the real configuration.
 

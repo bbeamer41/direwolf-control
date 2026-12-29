@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2 - 2026-12-29
+
+- Removed llama.cpp support at the owner's request. The AI helper and the on-air responder use Ollama only again.
+- Saved settings that selected llama.cpp fall back to the previously saved Ollama address and model. If no Ollama model was saved, the AI helper is turned off.
+- The installer and dashboard startup delete any leftover llama.cpp API key file and keep the Ollama token.
+
 ## 0.3.1 - 2026-12-29
 
 - Added llama.cpp (llama-server) as a second AI backend next to Ollama. Choose the backend in the AI helper settings.

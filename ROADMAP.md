@@ -10,7 +10,7 @@ Each milestone ships as its own GitHub release, with docs updated in the same re
 - **v0.2.0**: local AI helper using Ollama (on the same machine or on the network).
 - **v0.2.1**: on-air AI responder for APRS messages (Off by default, dry-run first).
 - **v0.3.0**: BBS station foundation with LinBPQ node, BBS, and chat over Dire Wolf KISS, managed from the dashboard; first supervised receive-only run completed.
-- **v0.3.1**: llama.cpp (llama-server) added as a second AI backend next to Ollama, for the AI helper and the on-air responder.
+- **v0.3.2**: AI helper cleanup; the AI helper and on-air responder use Ollama only.
 
 ## v0.4: BBS and link tools
 
