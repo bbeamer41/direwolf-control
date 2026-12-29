@@ -249,6 +249,20 @@ def active_directives(text: str) -> dict[str, list[dict]]:
     return found
 
 
+def is_placeholder_call(call: str) -> bool:
+    """True for an empty callsign or the N0CALL placeholder, with or without an SSID."""
+    base = (call or "").strip().upper().rstrip("*").split("-", 1)[0].strip()
+    return not base or base == "N0CALL"
+
+
+def transmit_call_problem(text: str) -> str:
+    """Return a reason to refuse transmission if direwolf.conf has no usable MYCALL."""
+    items = active_directives(text or "").get("MYCALL", [])
+    if not items or any(not item["args"] or is_placeholder_call(item["args"][0]) for item in items):
+        return "MYCALL in direwolf.conf is empty or still the placeholder N0CALL. Set your own callsign before transmitting."
+    return ""
+
+
 def kiss_port(text: str) -> int:
     """Return the first valid KISSPORT value, or Dire Wolf's default of 8001. Zero means disabled."""
     for item in parse_lines(text):

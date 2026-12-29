@@ -220,7 +220,7 @@ class ResponderTests(unittest.TestCase):
 
         self.r = responder.Responder(
             self.state,
-            lambda: ("N0CALL", 8001),
+            lambda: ("N1TEST", 8001),
             lambda: self.running,
             send_frame=lambda payload, port: self.sent.append((payload, port)),
             ask=ask,
@@ -237,12 +237,12 @@ class ResponderTests(unittest.TestCase):
         self.assertIn("Dry-run", again.restart_note)
 
     def test_off_ignores_frames(self):
-        self.assertIsNone(self.r.handle_frame(frame("K1ABC", "N0CALL", "hi")))
+        self.assertIsNone(self.r.handle_frame(frame("K1ABC", "N1TEST", "hi")))
         self.assertEqual(self.sent, [])
 
     def test_dry_run_never_sends(self):
         self.r.set_mode("dry-run")
-        entry = self.r.handle_frame(frame("K1ABC", "N0CALL", "What is APRS?", "7"))
+        entry = self.r.handle_frame(frame("K1ABC", "N1TEST", "What is APRS?", "7"))
         self.assertEqual(entry["result"], "dry-run")
         self.assertEqual(entry["reply"], "Hello from the station.")
         self.assertIn("acknowledgment", entry["reason"])
@@ -261,7 +261,7 @@ class ResponderTests(unittest.TestCase):
 
     def test_live_sends_ack_and_numbered_reply(self):
         self.r.set_mode("live", LIVE)
-        entry = self.r.handle_frame(frame("K1ABC-9", "N0CALL", "What is APRS?", "7"))
+        entry = self.r.handle_frame(frame("K1ABC-9", "N1TEST", "What is APRS?", "7"))
         self.assertEqual(entry["result"], "sent")
         self.assertEqual(len(self.sent), 2)
         decoded = [ax25.decode_ui_frame(ax25.KissDecoder().feed(p)[0][1]) for p, _ in self.sent]
@@ -270,7 +270,7 @@ class ResponderTests(unittest.TestCase):
         self.assertEqual(reply["addressee"], "K1ABC-9")
         self.assertEqual(reply["text"], "Hello from the station.")
         self.assertEqual(reply["msgid"], "1")
-        self.assertEqual(decoded[1]["source"], "N0CALL")
+        self.assertEqual(decoded[1]["source"], "N1TEST")
         self.assertEqual(decoded[1]["path"], ["WIDE1-1"])
         self.assertEqual({port for _, port in self.sent}, {8001})
 
@@ -290,7 +290,7 @@ class ResponderTests(unittest.TestCase):
     def test_model_failure_sends_nothing(self):
         self.r.set_mode("live", LIVE)
         self.answers = [ai.AIError("timeout")]
-        entry = self.r.handle_frame(frame("K1ABC", "N0CALL", "hi"))
+        entry = self.r.handle_frame(frame("K1ABC", "N1TEST", "hi"))
         self.assertEqual(entry["result"], "skipped")
         self.assertIn("did not answer", entry["reason"])
         self.assertEqual(self.sent, [])
@@ -298,28 +298,28 @@ class ResponderTests(unittest.TestCase):
     def test_profane_reply_withheld(self):
         self.r.set_mode("live", LIVE)
         self.answers = ["shit happens"]
-        entry = self.r.handle_frame(frame("K1ABC", "N0CALL", "hi"))
+        entry = self.r.handle_frame(frame("K1ABC", "N1TEST", "hi"))
         self.assertEqual(entry["result"], "skipped")
         self.assertEqual(self.sent, [])
 
     def test_dedupe_and_rate_limits(self):
         self.r.set_mode("dry-run")
         self.answers = ["a", "b", "c", "d"]
-        first = self.r.handle_frame(frame("K1ABC", "N0CALL", "same", "1"))
+        first = self.r.handle_frame(frame("K1ABC", "N1TEST", "same", "1"))
         self.assertEqual(first["result"], "dry-run")
-        dup = self.r.handle_frame(frame("K1ABC", "N0CALL", "same", "1"))
+        dup = self.r.handle_frame(frame("K1ABC", "N1TEST", "same", "1"))
         self.assertIn("Duplicate", dup["reason"])
-        limited = self.r.handle_frame(frame("K1ABC", "N0CALL", "different"))
+        limited = self.r.handle_frame(frame("K1ABC", "N1TEST", "different"))
         self.assertIn("Rate limit", limited["reason"])
         self.r.settings["global_per_hour"] = 1
-        other = self.r.handle_frame(frame("W1AW", "N0CALL", "hello"))
+        other = self.r.handle_frame(frame("W1AW", "N1TEST", "hello"))
         self.assertIn("hourly", other["reason"])
 
     def test_kill_switch(self):
         self.r.set_mode("live", LIVE)
         self.r.set_mode("off")
         self.assertEqual(self.r.settings["mode"], "off")
-        self.assertIsNone(self.r.handle_frame(frame("K1ABC", "N0CALL", "hi")))
+        self.assertIsNone(self.r.handle_frame(frame("K1ABC", "N1TEST", "hi")))
         self.assertEqual(self.sent, [])
 
 
@@ -340,7 +340,7 @@ class EndToEndTests(unittest.TestCase):
         self.kiss = FakeKiss()
         MockOllama.prompts = []
         MockOllama.reply = "APRS shares positions and messages by radio."
-        self.r = responder.Responder(self.state, lambda: ("N0CALL", self.kiss.port), lambda: True)
+        self.r = responder.Responder(self.state, lambda: ("N1TEST", self.kiss.port), lambda: True)
         self.r.start()
 
     def tearDown(self):
@@ -357,7 +357,7 @@ class EndToEndTests(unittest.TestCase):
         return False
 
     def send_message(self, text, msgid=None):
-        raw = ax25.ui_frame("K1ABC-9", "APDW18", ["WIDE1-1"], ax25.aprs_message_info("N0CALL", text, msgid))
+        raw = ax25.ui_frame("K1ABC-9", "APDW18", ["WIDE1-1"], ax25.aprs_message_info("N1TEST", text, msgid))
         self.assertTrue(self.wait_for(lambda: len(self.kiss.clients) > 0))
         time.sleep(0.2)
         self.kiss.broadcast(raw)

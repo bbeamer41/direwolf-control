@@ -22,7 +22,7 @@ from collections import deque
 from datetime import datetime
 from pathlib import Path
 
-from . import ai, ax25
+from . import ai, ax25, conf
 
 MODES = ("off", "dry-run", "live")
 LIVE_PHRASE = "I am the control operator and authorize automatic transmissions"
@@ -361,6 +361,19 @@ class Responder:
         mycall, _ = self.station_info()
         return normalize_call(self.settings.get("responder_call") or mycall)
 
+    def transmit_problem(self) -> str:
+        extra = getattr(self, "station_problem", None)
+        if extra is not None:
+            problem = extra()
+            if problem:
+                return problem
+        mycall, _ = self.station_info()
+        if conf.is_placeholder_call(mycall):
+            return "MYCALL in direwolf.conf is empty or still the placeholder N0CALL. Set your own callsign before transmitting."
+        if conf.is_placeholder_call(self.responder_call()):
+            return "The responder callsign is empty or the placeholder N0CALL. Set your own callsign before transmitting."
+        return ""
+
     def own_calls(self) -> set[str]:
         mycall, _ = self.station_info()
         return {normalize_call(mycall), self.responder_call()}
@@ -411,6 +424,9 @@ class Responder:
                     raise ResponderError(f'To go live, type exactly: {LIVE_PHRASE}')
                 if not self.direwolf_running():
                     raise ResponderError("Dire Wolf is not running, so Live mode was not enabled.")
+                problem = self.transmit_problem()
+                if problem:
+                    raise ResponderError(problem + " Live mode was not enabled.")
             self.settings["mode"] = mode
             save_settings(self.state_dir, self.settings)
             self.restart_note = ""
@@ -509,6 +525,9 @@ class Responder:
 
         if not self.direwolf_running():
             return self._record(source, text, reply, "skipped", "Dire Wolf is not running, so nothing was sent.", simulated)
+        problem = self.transmit_problem()
+        if problem:
+            return self._record(source, text, reply, "skipped", problem + " Nothing was sent.", simulated)
         _, port = self.station_info()
         if not port:
             return self._record(source, text, reply, "skipped", "KISS TCP is disabled in direwolf.conf.", simulated)
@@ -528,6 +547,9 @@ class Responder:
         with self.lock:
             if self.settings["mode"] != "live":
                 raise ResponderError("Refusing to transmit because the responder is not in Live mode.")
+            problem = self.transmit_problem()
+            if problem:
+                raise ResponderError(problem + " Nothing was sent.")
         self.send_frame(payload, port)
 
     @staticmethod
