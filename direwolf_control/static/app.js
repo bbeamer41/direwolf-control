@@ -85,6 +85,7 @@ async function boot() {
   const help = await api("/api/help");
   state.help = help.help || {};
   await refreshAiFlag();
+  await refreshLiveBar();
   await refreshStatus();
   if (!session.setup_complete) openWizard();
 }
@@ -178,7 +179,7 @@ function formSection(kind, title, hint, templateKey) {
     + '<label for="' + kind + '-line">Line to add or replace</label>'
     + '<input id="' + kind + '-line" placeholder="' + escapeHtml(hint) + '">'
     + helpLine(hint.split(" ")[0])
-    + '<div class="row" style="margin-top:.7rem"><button type="button" data-form-preview="' + kind + '">Preview diff</button>'
+    + '<div class="row mt-07"><button type="button" data-form-preview="' + kind + '">Preview diff</button>'
     + (tpl ? '<button type="button" class="secondary" data-template="' + templateKey + '" data-kind="' + kind + '">Use template</button>' : "")
     + "</div>"
     + (tpl ? '<p class="help">' + escapeHtml(tpl.explain) + "</p>" : "")
@@ -258,6 +259,11 @@ function showView(name) {
   if (name === "logs" || name === "audio") connectLogs();
   if (name === "send") refreshStatus();
   if (name === "ai") loadAi();
+  if (name === "responder") loadResponder(true);
+  clearInterval(respState.timer);
+  respState.timer = name === "responder" ? setInterval(() => loadResponder(false), 5000) : null;
+  clearInterval(respState.liveTimer);
+  respState.liveTimer = setInterval(refreshLiveBar, 10000);
 }
 
 const wizardSteps = ["Password", "Callsign", "Audio", "PTT", "Review"];
@@ -324,6 +330,7 @@ $("login-form").addEventListener("submit", async (event) => {
   const help = await api("/api/help");
   state.help = help.help || {};
   await refreshAiFlag();
+  await refreshLiveBar();
   await refreshStatus();
   if (!data.setup_complete) openWizard();
 });
@@ -710,4 +717,124 @@ async function explainWithAi(kind, text) {
 document.body.addEventListener("click", (event) => {
   const btn = event.target.closest("[data-explain]");
   if (btn) explainWithAi(btn.dataset.explain, btn.dataset.explainText || "");
+});
+
+/* ---------------------------------------------------------- on-air responder */
+
+const respState = { mode: "off", timer: null, liveTimer: null };
+
+function renderResponder(data, fillForm) {
+  const settings = data.settings || {};
+  respState.mode = settings.mode || "off";
+  const names = { off: "Off", "dry-run": "Dry-run", live: "LIVE" };
+  let text = "Mode: " + (names[respState.mode] || respState.mode) + ". Replies to messages for " + (data.responder_call || "(no callsign)") + ". ";
+  text += data.worker_note || "";
+  if (data.restart_note) text += " " + data.restart_note;
+  $("resp-state").textContent = text;
+  $("live-bar").classList.toggle("hidden", respState.mode !== "live");
+  document.querySelectorAll("[data-resp-mode]").forEach((btn) => btn.classList.toggle("active", btn.dataset.respMode === respState.mode));
+  if (data.live_phrase) $("resp-phrase").textContent = data.live_phrase;
+  if (fillForm) {
+    $("resp-call").value = settings.responder_call || "";
+    $("resp-path").value = settings.reply_path === "direct" ? "direct" : "WIDE1-1";
+    $("resp-station").value = settings.per_station_seconds;
+    $("resp-hour").value = settings.global_per_hour;
+    $("resp-allow").value = (settings.allowlist || []).join(", ");
+    $("resp-block").value = (settings.blocklist || []).join(", ");
+    $("resp-about").value = settings.about || "";
+  }
+  const rows = (data.log || []).slice().reverse();
+  const body = $("resp-log");
+  body.textContent = "";
+  if (!rows.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 5;
+    td.className = "muted";
+    td.textContent = "Nothing yet.";
+    tr.appendChild(td);
+    body.appendChild(tr);
+  }
+  rows.forEach((entry) => {
+    const tr = document.createElement("tr");
+    const result = (entry.result || "") + (entry.simulated ? " (simulated)" : "") + (entry.reason ? ": " + entry.reason : "");
+    [entry.time, entry.from, entry.text, entry.reply, result].forEach((value, index) => {
+      const td = document.createElement("td");
+      td.textContent = value || "";
+      if (index === 4) td.className = "result-" + (entry.result || "");
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+}
+
+async function loadResponder(fillForm) {
+  const data = await api("/api/responder");
+  if (data.login_required || data.error) return;
+  renderResponder(data, fillForm);
+}
+
+async function refreshLiveBar() {
+  const data = await api("/api/responder");
+  if (data.login_required || !data.settings) return;
+  respState.mode = data.settings.mode;
+  $("live-bar").classList.toggle("hidden", respState.mode !== "live");
+}
+
+async function setResponderMode(mode, confirmation) {
+  const data = await api("/api/responder/mode", { method: "POST", body: JSON.stringify({ mode, confirmation: confirmation || "" }) });
+  $("resp-mode-result").textContent = data.error || data.message || "";
+  if (!data.error) renderResponder(data, false);
+  return data;
+}
+
+document.querySelectorAll("[data-resp-mode]").forEach((btn) => {
+  btn.addEventListener("click", () => setResponderMode(btn.dataset.respMode, ""));
+});
+$("resp-live").addEventListener("click", () => {
+  $("resp-live-box").classList.remove("hidden");
+  $("resp-confirm").value = "";
+  $("resp-confirm").focus();
+});
+$("resp-live-cancel").addEventListener("click", () => $("resp-live-box").classList.add("hidden"));
+$("resp-live-confirm").addEventListener("click", async () => {
+  const data = await setResponderMode("live", $("resp-confirm").value);
+  if (!data.error) $("resp-live-box").classList.add("hidden");
+});
+async function responderOff() {
+  const data = await api("/api/responder/off", { method: "POST", body: "{}" });
+  banner(data.error || data.message || "", data.error ? "bad" : "ok");
+  if (!data.error && $("resp-state")) renderResponder(data, false);
+  refreshLiveBar();
+}
+$("resp-kill").addEventListener("click", responderOff);
+$("live-kill").addEventListener("click", responderOff);
+
+$("resp-save").addEventListener("click", async () => {
+  const body = {
+    responder_call: $("resp-call").value,
+    reply_path: $("resp-path").value,
+    per_station_seconds: $("resp-station").value,
+    global_per_hour: $("resp-hour").value,
+    allowlist: $("resp-allow").value,
+    blocklist: $("resp-block").value,
+    about: $("resp-about").value,
+  };
+  const data = await api("/api/responder/settings", { method: "POST", body: JSON.stringify(body) });
+  $("resp-save-result").textContent = data.error || data.message || "";
+  if (!data.error) renderResponder(data, true);
+});
+
+$("resp-sim").addEventListener("click", async () => {
+  $("resp-sim-result").textContent = "Asking the model...";
+  $("resp-sim").disabled = true;
+  const data = await api("/api/responder/simulate", {
+    method: "POST",
+    body: JSON.stringify({ source: $("resp-sim-from").value, text: $("resp-sim-text").value, msgid: $("resp-sim-id").value }),
+  });
+  $("resp-sim").disabled = false;
+  if (data.error) { $("resp-sim-result").textContent = data.error; return; }
+  const entry = data.entry || {};
+  $("resp-sim-result").textContent = (entry.result || "") + (entry.reply ? ": " + entry.reply : "") + (entry.reason ? " (" + entry.reason + ")" : "");
+  renderResponder(data, false);
 });

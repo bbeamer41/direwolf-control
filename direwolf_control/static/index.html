@@ -14,7 +14,7 @@
         <label for="password">Password</label>
         <input id="password" type="password" autocomplete="current-password" required>
         <p id="login-error" class="banner bad hidden"></p>
-        <div class="row" style="margin-top:1rem"><button type="submit">Sign in</button></div>
+        <div class="row mt-1"><button type="submit">Sign in</button></div>
         <p class="help"><a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/getting-started.md#first-login" target="_blank" rel="noopener noreferrer">Help with signing in</a></p>
       </form>
     </div>
@@ -40,7 +40,9 @@
       <button data-view="send" type="button">Send</button>
       <button data-view="logs" type="button">Live logs</button>
       <button data-view="ai" type="button">AI helper</button>
+      <button data-view="responder" type="button">On-air responder</button>
     </nav>
+    <div id="live-bar" class="live-bar hidden"><b>On-air responder is LIVE.</b> It can transmit automatic replies. <button type="button" class="danger" id="live-kill">Turn responder off</button></div>
     <div id="banner" class="banner hidden"></div>
 
     <section id="view-status" class="view">
@@ -48,7 +50,7 @@
         <h2>Dire Wolf</h2>
         <p id="status-summary" class="muted"></p>
         <div class="grid" id="status-grid"></div>
-        <div class="row" style="margin-top:1rem">
+        <div class="row mt-1">
           <button type="button" data-action="start">Start</button>
           <button type="button" class="secondary" data-action="stop">Stop</button>
           <button type="button" class="secondary" data-action="restart">Restart</button>
@@ -67,7 +69,7 @@
         <p class="muted" id="conf-path"></p>
         <p class="help">Saving keeps a timestamped backup and does not restart Dire Wolf. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/configuration.md" target="_blank" rel="noopener noreferrer">Configuration guide</a> <a href="https://github.com/wb2osz/direwolf/blob/master/doc/User-Guide.pdf" target="_blank" rel="noreferrer">Dire Wolf User Guide</a></p>
         <textarea id="conf-text" spellcheck="false"></textarea>
-        <div class="row" style="margin-top:.7rem">
+        <div class="row mt-07">
           <button type="button" id="conf-preview">Preview diff</button>
           <button type="button" class="secondary" id="conf-reveal">Reveal iGate passcode</button>
           <button type="button" class="secondary" id="conf-reload">Reload</button>
@@ -88,7 +90,7 @@
           <div><label for="adevice">Receive/transmit audio device (ADEVICE)</label><select id="adevice"></select><p class="help">ADEVICE names the sound card. The Digirig is the C-Media USB audio device, not the computer's built-in card. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/hardware-digirig.md#sound-card" target="_blank" rel="noopener noreferrer">Learn more</a></p></div>
           <div><label for="ptt">Push-to-talk (PTT)</label><select id="ptt"></select><p class="help">PTT is how the radio is keyed. Digirig normally uses RTS on its serial port. This page only lists the device name. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/hardware-digirig.md#ptt-options" target="_blank" rel="noopener noreferrer">Learn more</a></p></div>
         </div>
-        <div class="row" style="margin-top:.8rem"><button type="button" id="audio-apply">Put selection in the editor</button></div>
+        <div class="row mt-08"><button type="button" id="audio-apply">Put selection in the editor</button></div>
         <h3>Receive level</h3>
         <div class="meter"><span id="meter"></span></div>
         <p class="muted" id="meter-label">No audio level has been seen yet.</p>
@@ -116,8 +118,8 @@
         <div id="send-packet" class="hidden">
           <label for="send-raw">Packet</label><input id="send-raw" placeholder="N0CALL>APDW18,WIDE1-1:hello">
         </div>
-        <label><input id="send-auth" type="checkbox" style="width:auto"> I am authorizing an on-air transmission</label>
-        <div class="row" style="margin-top:.8rem"><button type="button" id="send-go" disabled>Send</button></div>
+        <label><input id="send-auth" type="checkbox" class="check-inline"> I am authorizing an on-air transmission</label>
+        <div class="row mt-08"><button type="button" id="send-go" disabled>Send</button></div>
         <p id="send-result" class="muted"></p>
       </div>
     </section>
@@ -132,11 +134,11 @@
 
       <div class="card">
         <h3>Settings</h3>
-        <label><input id="ai-enabled" type="checkbox" style="width:auto"> Turn on the AI helper</label>
+        <label><input id="ai-enabled" type="checkbox" class="check-inline"> Turn on the AI helper</label>
         <label for="ai-url">Ollama address</label>
         <input id="ai-url" placeholder="http://127.0.0.1:11434" spellcheck="false">
         <p class="help">Use http://127.0.0.1:11434 if Ollama runs on this computer. For another computer on your home network or Tailscale, use its address, for example http://192.168.1.50:11434. Only local addresses are allowed.</p>
-        <div class="row" style="margin-top:.7rem"><button type="button" class="secondary" id="ai-test">Test connection</button></div>
+        <div class="row mt-07"><button type="button" class="secondary" id="ai-test">Test connection</button></div>
         <p id="ai-test-result" class="help"></p>
         <label for="ai-model">Model</label>
         <select id="ai-model"><option value="">Test the connection to list models</option></select>
@@ -145,8 +147,8 @@
         <label for="ai-token">Access token (optional)</label>
         <input id="ai-token" type="password" autocomplete="off" placeholder="Only needed if Ollama is behind a proxy that requires a token">
         <p class="help" id="ai-token-state"></p>
-        <label><input id="ai-clear-token" type="checkbox" style="width:auto"> Remove the saved token</label>
-        <div class="row" style="margin-top:.8rem"><button type="button" id="ai-save">Save settings</button></div>
+        <label><input id="ai-clear-token" type="checkbox" class="check-inline"> Remove the saved token</label>
+        <div class="row mt-08"><button type="button" id="ai-save">Save settings</button></div>
         <p id="ai-save-result" class="help"></p>
       </div>
 
@@ -160,7 +162,7 @@
         <div id="ai-chat" class="chat" aria-live="polite"></div>
         <label for="ai-question">Your question</label>
         <textarea id="ai-question" class="short" maxlength="2000" placeholder="For example: Why is my receive level low?"></textarea>
-        <div class="row" style="margin-top:.7rem">
+        <div class="row mt-07">
           <button type="button" id="ai-ask">Ask</button>
           <button type="button" class="secondary" id="ai-stop">Stop</button>
           <button type="button" class="secondary" id="ai-clear">Clear chat</button>
@@ -177,12 +179,88 @@
         <p class="muted">Describe a change. The helper proposes configuration lines, and the dashboard shows them in the normal diff preview. Nothing is saved until you review the diff and save it yourself.</p>
         <label for="ai-request">What should change?</label>
         <textarea id="ai-request" class="short" maxlength="2000" placeholder="For example: Set my callsign to N0CALL-10"></textarea>
-        <div class="row" style="margin-top:.7rem"><button type="button" id="ai-suggest">Suggest a change</button></div>
+        <div class="row mt-07"><button type="button" id="ai-suggest">Suggest a change</button></div>
         <div id="ai-suggest-answer" class="chat" aria-live="polite"></div>
         <p id="ai-suggest-note" class="help"></p>
         <pre id="ai-suggest-diff" class="hidden"></pre>
         <div id="ai-suggest-issues"></div>
         <div class="row"><button type="button" class="secondary hidden" id="ai-suggest-open">Open in the configuration editor</button></div>
+      </div>
+    </section>
+
+
+    <section id="view-responder" class="view hidden">
+      <div class="card">
+        <h2>On-air responder</h2>
+        <p class="muted">Answers APRS messages sent to this station over the radio with a short reply from the AI model. It is off by default. In Dry-run it logs what it would reply and sends nothing. <a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/on-air-responder.md" target="_blank" rel="noopener noreferrer">Read the responder guide</a></p>
+        <p id="resp-state" class="help"></p>
+        <div class="row mt-07">
+          <button type="button" class="secondary" data-resp-mode="off">Off</button>
+          <button type="button" class="secondary" data-resp-mode="dry-run">Dry-run</button>
+          <button type="button" class="danger" id="resp-live">Live...</button>
+          <button type="button" class="danger" id="resp-kill">Turn responder off</button>
+        </div>
+        <div id="resp-live-box" class="live-box hidden">
+          <h3>Turn on Live mode?</h3>
+          <p>In Live mode the responder transmits replies and acknowledgments automatically, without asking you each time.</p>
+          <ul class="help">
+            <li>You must hold an amateur radio license that allows transmitting on this frequency.</li>
+            <li>In the United States, FCC Part 97 applies. Automatic control is allowed for data on the usual VHF and UHF packet frequencies.</li>
+            <li>Your station identifies itself because every reply carries your callsign as the sender.</li>
+            <li>Transmissions must not be obscene, must not be encrypted or obscured, and must not be for business.</li>
+            <li>You are the control operator. You are responsible for everything the station transmits, and you must be able to stop it.</li>
+          </ul>
+          <p>Dire Wolf must be running. To confirm, type this sentence:</p>
+          <p><b id="resp-phrase">I am the control operator and authorize automatic transmissions</b></p>
+          <input id="resp-confirm" autocomplete="off" spellcheck="false">
+          <div class="row mt-07">
+            <button type="button" class="danger" id="resp-live-confirm">Enable Live mode</button>
+            <button type="button" class="secondary" id="resp-live-cancel">Cancel</button>
+          </div>
+        </div>
+        <p id="resp-mode-result" class="help"></p>
+      </div>
+
+      <div class="card">
+        <h3>Settings</h3>
+        <label for="resp-call">Responder callsign (blank means the station callsign, MYCALL)</label>
+        <input id="resp-call" placeholder="N0CALL-AI" spellcheck="false">
+        <label for="resp-path">Reply path</label>
+        <select id="resp-path"><option value="WIDE1-1">WIDE1-1 (one nearby digipeater)</option><option value="direct">Direct (no digipeater)</option></select>
+        <label for="resp-station">Wait between replies to the same station, in seconds</label>
+        <input id="resp-station" type="number" min="30" max="3600">
+        <label for="resp-hour">Maximum replies per hour</label>
+        <input id="resp-hour" type="number" min="1" max="60">
+        <label for="resp-allow">Allowlist (optional, callsigns separated by commas; blank means anyone)</label>
+        <input id="resp-allow" placeholder="N0CALL-7, K1ABC" spellcheck="false">
+        <label for="resp-block">Blocklist (optional, callsigns separated by commas)</label>
+        <input id="resp-block" spellcheck="false">
+        <label for="resp-about">About this station (optional, up to 300 characters, sent to the model)</label>
+        <textarea id="resp-about" class="short" maxlength="300" placeholder="For example: Home station in Denton, Texas. Ask me about APRS."></textarea>
+        <p class="help">Do not put passwords, passcodes, or private details in the description.</p>
+        <div class="row mt-08"><button type="button" id="resp-save">Save settings</button></div>
+        <p id="resp-save-result" class="help"></p>
+      </div>
+
+      <div class="card">
+        <h3>Simulate a received message</h3>
+        <p class="muted">Test the model and the filters without the radio. A simulation never transmits, even in Live mode.</p>
+        <label for="resp-sim-from">From</label>
+        <input id="resp-sim-from" placeholder="N0CALL-7" spellcheck="false">
+        <label for="resp-sim-text">Message</label>
+        <input id="resp-sim-text" maxlength="67" placeholder="What is APRS?">
+        <label for="resp-sim-id">Message number (optional)</label>
+        <input id="resp-sim-id" maxlength="5" placeholder="42">
+        <div class="row mt-07"><button type="button" id="resp-sim">Simulate</button></div>
+        <p id="resp-sim-result" class="help"></p>
+      </div>
+
+      <div class="card">
+        <h3>Responder log</h3>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Time</th><th>From</th><th>Received</th><th>Reply</th><th>Result</th></tr></thead>
+          <tbody id="resp-log"><tr><td colspan="5" class="muted">Nothing yet.</td></tr></tbody>
+        </table></div>
       </div>
     </section>
 
@@ -208,7 +286,7 @@
     <p class="help"><a href="https://github.com/bbeamer41/direwolf-control/blob/main/docs/setup-wizard.md" target="_blank" rel="noopener noreferrer">Read the setup guide</a></p>
     <div class="steps" id="wiz-steps"></div>
     <div id="wiz-body"></div>
-    <div class="row" style="margin-top:1rem">
+    <div class="row mt-1">
       <button type="button" class="secondary" id="wiz-back">Back</button>
       <button type="button" id="wiz-next">Next</button>
       <button type="button" class="secondary" id="wiz-close">Close</button>

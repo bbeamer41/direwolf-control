@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import ai, ax25, conf, system
+from . import ai, ax25, conf, responder, system
 from .auth import RateLimit, Sessions, hash_password, load_env, verify_password, write_env
 
 STATIC = Path(__file__).resolve().parent / "static"
@@ -93,7 +93,7 @@ def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 
 class Handler(BaseHTTPRequestHandler):
     """Handle browser and API requests for one connection."""
-    server_version = "DirewolfControl/0.2.0"
+    server_version = "DirewolfControl/0.2.1"
     sys_version = ""
     timeout = 30
 
@@ -251,6 +251,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/ai/settings":
             self._json(ai_settings_payload())
             return
+        if path == "/api/responder":
+            self._json(responder_status())
+            return
         if path == "/api/ai/context":
             self._json({"context": station_context(), "enabled": ai.load_settings(STATE_DIR)["enabled"]})
             return
@@ -315,6 +318,18 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/ai/suggest":
             self._ai_chat(data, suggest=True)
+            return
+        if path == "/api/responder/settings":
+            self._responder_settings(data)
+            return
+        if path == "/api/responder/mode":
+            self._responder_mode(data)
+            return
+        if path == "/api/responder/off":
+            self._responder_off()
+            return
+        if path == "/api/responder/simulate":
+            self._responder_simulate(data)
             return
         if path == "/api/backup/preview":
             name = str(data.get("name", ""))
@@ -744,6 +759,52 @@ class Handler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError):
             pass
 
+    # ------------------------------------------------------------ on-air responder
+
+    def _responder_settings(self, data: dict) -> None:
+        """Save responder settings. The mode is changed only through the mode endpoint."""
+        try:
+            get_responder().update_settings(data)
+        except responder.ResponderError as exc:
+            self._json({"error": str(exc)}, 400)
+            return
+        except OSError:
+            self._json({"error": "The responder settings could not be saved."}, 500)
+            return
+        payload = responder_status()
+        payload["message"] = "Responder settings saved."
+        self._json(payload)
+
+    def _responder_mode(self, data: dict) -> None:
+        """Change the responder mode. Live requires the typed confirmation."""
+        try:
+            get_responder().set_mode(str(data.get("mode", "")), str(data.get("confirmation", "")))
+        except responder.ResponderError as exc:
+            self._json({"error": str(exc)}, 400)
+            return
+        payload = responder_status()
+        payload["message"] = "Responder mode: " + payload["settings"]["mode"] + "."
+        self._json(payload)
+
+    def _responder_off(self) -> None:
+        """Kill switch: turn the responder off."""
+        get_responder().set_mode("off")
+        payload = responder_status()
+        payload["message"] = "The responder is off."
+        self._json(payload)
+
+    def _responder_simulate(self, data: dict) -> None:
+        """Run a typed message through the responder. Never transmits."""
+        try:
+            entry = get_responder().simulate(str(data.get("source", "")), str(data.get("text", "")), str(data.get("msgid", "")))
+        except responder.ResponderError as exc:
+            self._json({"error": str(exc)}, 400)
+            return
+        payload = responder_status()
+        payload["entry"] = entry
+        self._json(payload)
+
+
 
 
 def recent_log_lines(count: int = 40) -> list[str]:
@@ -858,6 +919,62 @@ def suggestion_preview(answer: str) -> dict:
         "errors": sum(1 for i in issues if i.level == "error"),
         "unchanged": current == proposed,
     }
+
+
+_responder = None
+_responder_lock = threading.Lock()
+
+
+def station_identity() -> tuple[str, int]:
+    """Return (MYCALL, KISS port) from the Dire Wolf configuration."""
+    exists, text, err = system.read_conf()
+    if not exists or err:
+        return "", 8001
+    mycall = ""
+    for item in conf.active_directives(text).get("MYCALL", []):
+        if item["args"]:
+            mycall = item["args"][0]
+            break
+    return mycall, conf.kiss_port(text)
+
+
+def get_responder():
+    """Return the responder, creating it and starting its worker on first use."""
+    global _responder
+    with _responder_lock:
+        if _responder is None:
+            _responder = responder.Responder(
+                STATE_DIR,
+                station_identity,
+                lambda: bool(system.unit_state().get("running")),
+            )
+            if not os.environ.get("DIREWOLF_CONTROL_NO_WORKER"):
+                _responder.start()
+        return _responder
+
+
+def responder_status() -> dict:
+    return get_responder().status()
+
+
+def responder_health_check() -> tuple:
+    """Return (name, ok, detail, fix) for the on-air responder."""
+    status = get_responder().status()
+    mode = status["settings"]["mode"]
+    call = status["responder_call"] or "(no callsign)"
+    if mode == "off":
+        return ("On-air responder", True, "Off. The responder does not listen or reply.", "")
+    if mode == "live":
+        detail = f"LIVE: automatic replies to messages for {call} are transmitted."
+        if not status["direwolf_running"]:
+            return ("On-air responder", False, detail + " Dire Wolf is not running, so nothing can be sent.", "Start Dire Wolf, or turn the responder off.")
+        return ("On-air responder", True, detail, "")
+    detail = f"Dry-run for messages to {call}. Replies are logged but never sent."
+    if status["connected"]:
+        detail += " Listening to Dire Wolf."
+    elif not status["direwolf_running"]:
+        detail += " Dire Wolf is not running, so no messages are received."
+    return ("On-air responder", True, detail, "")
 
 
 def restore_masked_passcode(proposed: str, current: str) -> str:
@@ -1042,6 +1159,7 @@ def health_payload() -> dict:
         "If Graywolf or another program is using the Digirig, only one program should own the radio at a time. Do not stop Graywolf from here unless you mean to.",
     )
     add(*ai_health_check())
+    add(*responder_health_check())
     return {"checks": checks, "digirig": digirig, "state": state}
 
 
@@ -1135,6 +1253,7 @@ def serve() -> None:
     bind = settings.get("BIND", "0.0.0.0")
     port = int(settings.get("PORT", "8765"))
     httpd = ThreadingHTTPServer((bind, port), Handler)
+    get_responder()
     print(f"Direwolf Control listening on {bind}:{port}", flush=True)
     httpd.serve_forever()
 

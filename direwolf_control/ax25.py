@@ -140,3 +140,118 @@ def aprs_message_info(addressee: str, text: str, msgid: str | None = None) -> st
             raise PacketError("Message ID must be 1 to 5 letters or digits.")
         body += "{" + msgid
     return body
+
+
+def decode_address(data: bytes) -> tuple[str, int, bool, bool]:
+    """Decode one seven-byte AX.25 address into (call, ssid, repeated, last)."""
+    if len(data) != 7:
+        raise PacketError("An AX.25 address is seven bytes.")
+    call = "".join(chr(b >> 1) for b in data[:6]).rstrip()
+    ssid_byte = data[6]
+    return call, (ssid_byte >> 1) & 0x0F, bool(ssid_byte & 0x80), bool(ssid_byte & 0x01)
+
+
+def format_call(call: str, ssid: int) -> str:
+    return f"{call}-{ssid}" if ssid else call
+
+
+def decode_ui_frame(frame: bytes) -> dict | None:
+    """Decode an AX.25 UI frame into source, destination, path, and information.
+
+    Returns None for frames that are not UI frames or are malformed.
+    """
+    addresses = []
+    offset = 0
+    while True:
+        if offset + 7 > len(frame) or len(addresses) >= 10:
+            return None
+        try:
+            address = decode_address(frame[offset:offset + 7])
+        except PacketError:
+            return None
+        addresses.append(address)
+        offset += 7
+        if address[3]:
+            break
+    if len(addresses) < 2 or offset + 2 > len(frame):
+        return None
+    control, pid = frame[offset], frame[offset + 1]
+    if control != 0x03 or pid != 0xF0:
+        return None
+    info = frame[offset + 2:]
+    dest, src = addresses[0], addresses[1]
+    path = [format_call(a[0], a[1]) + ("*" if a[2] else "") for a in addresses[2:]]
+    return {
+        "destination": format_call(dest[0], dest[1]),
+        "source": format_call(src[0], src[1]),
+        "path": path,
+        "info": info.decode("latin-1"),
+    }
+
+
+class KissDecoder:
+    """Reassemble KISS frames from a TCP byte stream."""
+
+    def __init__(self, max_frame: int = 4096):
+        self.max_frame = max_frame
+        self._buf = bytearray()
+        self._in_frame = False
+        self._escape = False
+
+    def feed(self, data: bytes) -> list[tuple[int, bytes]]:
+        """Add received bytes and return complete (command, payload) frames."""
+        frames = []
+        for byte in data:
+            if byte == FEND:
+                if self._in_frame and self._buf:
+                    frames.append((self._buf[0], bytes(self._buf[1:])))
+                self._buf = bytearray()
+                self._in_frame = True
+                self._escape = False
+                continue
+            if not self._in_frame:
+                continue
+            if self._escape:
+                if byte == TFEND:
+                    byte = FEND
+                elif byte == TFESC:
+                    byte = FESC
+                self._escape = False
+            elif byte == FESC:
+                self._escape = True
+                continue
+            if len(self._buf) < self.max_frame:
+                self._buf.append(byte)
+        return frames
+
+
+def parse_aprs_message(info: str) -> dict | None:
+    """Parse an APRS message information field.
+
+    Format: ':' + addressee (9 characters) + ':' + text, optionally followed by
+    '{' and a message number. Returns None if the field is not a message.
+    """
+    if not info.startswith(":") or len(info) < 11 or info[10] != ":":
+        return None
+    addressee = info[1:10].strip().upper()
+    body = info[11:]
+    msgid = None
+    if "{" in body:
+        text, _, tail = body.rpartition("{")
+        if tail and re.fullmatch(r"[A-Za-z0-9]{1,5}", tail):
+            msgid = tail
+            body = text
+    kind = "message"
+    ack = re.fullmatch(r"(ack|rej)([A-Za-z0-9]{1,5})", body.strip(), re.I)
+    if ack:
+        kind = ack.group(1).lower()
+    return {"addressee": addressee, "text": body.rstrip(), "msgid": msgid, "kind": kind}
+
+
+def ack_info(addressee: str, msgid: str) -> str:
+    """Build an APRS message acknowledgment body."""
+    addressee = addressee.strip().upper()
+    parse_call(addressee)
+    if not re.fullmatch(r"[A-Za-z0-9]{1,5}", msgid or ""):
+        raise PacketError("Message ID must be 1 to 5 letters or digits.")
+    return f":{addressee:<9}:ack{msgid}"
