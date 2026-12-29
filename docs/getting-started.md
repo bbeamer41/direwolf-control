@@ -120,12 +120,13 @@ The installer creates the `direwolfctl` account, copies the dashboard into `/opt
 On a new installation, you should see lines like these among the output:
 
 ```text
-An initial dashboard password was written to /etc/packetbeam/initial-password (root only).
+The dashboard uses the default password until you sign in and change it.
 /etc/sudoers.d/direwolfctl: parsed OK
 ...
 PacketBeam is installed.
 Open http://192.168.1.20:8765 from your LAN or Tailscale.
-Read the initial password with: sudo cat /etc/packetbeam/initial-password
+Log in with the default password: packetbeam
+You must change this password before you can use the dashboard.
 Change it later with: sudo packetbeam set-password
 This installer did not start Dire Wolf.
 ```
@@ -142,17 +143,16 @@ Expected output: `active`.
 
 ## First login
 
-Show the initial password on the Dire Wolf computer:
+1. Open `http://<machine-address>:8765` in a browser right after installing.
+2. Sign in with the default password `packetbeam`.
+3. The **Set your password** screen opens. Enter the current password (`packetbeam`), then enter and confirm a new password. You can show or hide the passwords while typing.
+4. Select **Save password**. You stay signed in.
 
-```bash
-sudo cat /etc/packetbeam/initial-password
-```
+The new password must be 8 to 256 characters. It cannot be `packetbeam` (in any mix of upper and lower case), your username, or your callsign.
 
-Keep this password private. Do not paste it into messages or commit it anywhere.
+Until you change the default password, the dashboard does not give access to anything else. Anyone who knows the default password can sign in before you change it, so change it immediately.
 
-Open `http://<machine-address>:8765` in a browser. Enter the password and select **Sign in**.
-
-The **Setup wizard** opens automatically. Follow [Setup wizard](setup-wizard.md). You can change the password on its first step, or later with `sudo packetbeam set-password`. After changing it from the command line, restart the dashboard service so the change takes effect. See [Security](security.md#change-the-password).
+The **Setup wizard** opens automatically for a new station. Follow [Setup wizard](setup-wizard.md). To change your password later, select **Change password** at the top of the dashboard or use `sudo packetbeam set-password`. See [Security](security.md#change-the-password). Upgrading an existing installation keeps its current password.
 
 ## What to do next
 

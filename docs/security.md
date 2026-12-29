@@ -35,34 +35,36 @@ Note that Dire Wolf's own KISS and AGW ports, 8001 and 8000, do not require the 
 
 ## Passwords
 
-- The installer generates a random initial password on the computer.
-- It stores only a **hash** in `/etc/packetbeam/control.env`. A hash is a one-way result calculated from the password. The dashboard uses PBKDF2-SHA256 with 310,000 iterations and a random salt.
-- The initial plain-text password is written to `/etc/packetbeam/initial-password`, so you can sign in the first time.
-- Both files are owned by root and have mode `0600`, which means only root can read or write them.
-- New passwords must be at least 12 characters.
+- A new installation starts with the default password `packetbeam` and sets the `MUST_CHANGE_PASSWORD` flag.
+- It stores only a **hash** in `/etc/packetbeam/control.env`. A hash is a one-way result calculated from the password. The dashboard uses PBKDF2-SHA256 with 310,000 iterations and a random salt. New installations do not write a plain-text password file.
+- That file is owned by root and has mode `0600`, which means only root can read or write it.
+- While the flag is set, the server allows only the password screen, changing the password, and signing out. Every other dashboard action is refused with `403`. After a successful change, the flag is cleared, all old sessions end, and the browser receives a new session.
+- The new password must be 8 to 256 characters. It cannot be `packetbeam` (in any mix of upper and lower case), your username, or your callsign. The same rules apply to `sudo packetbeam set-password` and to the dashboard.
+- Failed sign-ins and failed password changes are limited to five attempts in five minutes from one address.
 
-After saving the initial password in your password manager, you can remove the initial plain-text file:
-
-~~~bash
-sudo rm /etc/packetbeam/initial-password
-~~~
-
-Changing the password does not automatically delete the initial password file. Delete it yourself once you no longer need it.
+Sign in and change the default password immediately after installing. Upgrading PacketBeam does not reset an existing password or require an existing user to change it. Older versions wrote `/etc/packetbeam/initial-password`. That file is removed the next time the password is changed or reset.
 
 ### Change the password
 
-To change a password you know, or reset one you forgot, run these commands on the Dire Wolf computer:
+Select **Change password** at the top of the dashboard, or use the first step of the setup wizard. Enter the current password and the new password twice. The change takes effect immediately, signs out all other sessions, and keeps your current browser signed in with a new session.
+
+To set a password from the command line, run this on the Dire Wolf computer:
 
 ~~~bash
 sudo packetbeam set-password
-sudo systemctl restart packetbeam.service
 ~~~
 
-The command asks for the new password twice. Nothing appears on the screen while you type.
+The command asks for the new password twice. Nothing appears on the screen while you type. It restarts **only the dashboard**, signs out all dashboard sessions, and leaves Dire Wolf as it was.
 
-The second command restarts **only the dashboard**. It is needed because systemd gives the dashboard the password hash when the dashboard starts. Dire Wolf keeps running or stays stopped, as before.
+### Reset to the default password
 
-You can also change the password in the first step of the setup wizard. That change takes effect immediately and signs out all sessions.
+If you forgot the password, you can restore the default and require a new password at the next sign-in:
+
+~~~bash
+sudo packetbeam reset-password --default
+~~~
+
+This sets the password to `packetbeam`, sets the flag that requires a change, restarts only the dashboard, and signs out all dashboard sessions. Sign in immediately and choose a new password.
 
 ## Sessions
 

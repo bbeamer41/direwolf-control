@@ -189,28 +189,25 @@ install -d "${OWN_ROOT[@]}" -m 0700 "$STATE/backups"
 if [ ! -f "$ETC/control.env" ]; then
   umask 077
   PACKETBEAM_PORT="$PORT" PACKETBEAM_APP="$APP" python3 - "$ETC" << 'PY'
-import os, secrets, sys
+import os, sys
 from pathlib import Path
 sys.path.insert(0, os.environ["PACKETBEAM_APP"])
-from packetbeam.auth import hash_password
+from packetbeam.auth import DEFAULT_PASSWORD, hash_password
 etc = Path(sys.argv[1])
-password = secrets.token_urlsafe(18)
 env = etc / "control.env"
-initial = etc / "initial-password"
 env.write_text(
     "BIND=0.0.0.0\n"
     "PORT=" + os.environ["PACKETBEAM_PORT"] + "\n"
     "DIREWOLF_CONF=/etc/direwolf.conf\n"
-    "PASSWORD_HASH=" + hash_password(password) + "\n",
+    "PASSWORD_HASH=" + hash_password(DEFAULT_PASSWORD) + "\n"
+    "MUST_CHANGE_PASSWORD=1\n",
     encoding="utf-8",
 )
-initial.write_text(password + "\n", encoding="utf-8")
 os.chmod(env, 0o600)
-os.chmod(initial, 0o600)
 PY
-  if [ "${#OWN_ROOT[@]}" -gt 0 ]; then chown root:root "$ETC/control.env" "$ETC/initial-password"; fi
-  chmod 600 "$ETC/control.env" "$ETC/initial-password"
-  echo "An initial dashboard password was written to $ETC/initial-password (root only)."
+  if [ "${#OWN_ROOT[@]}" -gt 0 ]; then chown root:root "$ETC/control.env"; fi
+  chmod 600 "$ETC/control.env"
+  echo "The dashboard uses the default password until you sign in and change it."
 else
   echo "Keeping the existing dashboard password."
   if [ -n "$PORT_ARG" ]; then
@@ -281,11 +278,11 @@ tighten()
 PY
 fi
 
-# Remove the previous PacketBeam program files after the new unit and sudoers are in place.
+# Remove the previous Direwolf Control program files after the new unit and sudoers are in place.
 rm -f "$OLD_UNIT"
 rm -rf "$OLD_APP" "$OLD_HELPER_DIR"
 if [ -e "$OLD_ETC" ] || [ -e "$OLD_STATE" ]; then
-  echo "Old settings or state are still present under the packetbeam paths and were left untouched." >&2
+  echo "Old settings or state are still present under the direwolf-control paths and were left untouched." >&2
 fi
 
 systemctl daemon-reload
@@ -302,6 +299,11 @@ if [ -n "$saved" ]; then
 fi
 echo "Open http://$(hostname -I | awk '{print $1}'):${PORT} from your LAN or Tailscale."
 echo "Service: packetbeam.service. Command: packetbeam (direwolf-control remains as an alias for one release)."
-echo "Read the initial password with: sudo cat $ETC/initial-password"
+if grep -Eq '^MUST_CHANGE_PASSWORD=1$' "$ETC/control.env"; then
+  echo "Log in with the default password: packetbeam"
+  echo "You must change this password before you can use the dashboard."
+else
+  echo "Log in with your existing dashboard password."
+fi
 echo "Change it later with: sudo packetbeam set-password"
 echo "This installer did not start Dire Wolf."

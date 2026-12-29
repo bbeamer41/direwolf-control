@@ -18,6 +18,8 @@ Each milestone ships as its own GitHub release, with docs updated in the same re
 - **v0.4.2**: fixed the On-air test send button and required an active `PTT` line before a test frame is sent.
 - **v0.4.3**: renamed the project to PacketBeam, with an installer migration from Direwolf Control and `--port` support.
 
+- **v0.4.4**: default password on new installations, with a required password change at first sign-in.
+
 ## v0.5: AI on the BBS
 
 - An AI command on the node (for example `AI`) that connected users can talk to for short answers.

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.4 - 2026-12-29
+
+- New installations use the default password `packetbeam`, stored only as a hash. The installer no longer writes a plain-text initial password file.
+- After signing in with the default password, the user must choose a new password on the **Set your password** screen. The server blocks all other dashboard actions until then. Changing the password ends all sessions and creates a new one for the current browser.
+- New passwords must be 8 to 256 characters and cannot be the default password, the username, or the station callsign. This applies to the dashboard and to `sudo packetbeam set-password`. Both sign-in and password changes are rate limited.
+- Added **Change password** to the top of the dashboard and `sudo packetbeam reset-password --default` for resetting the password. Command-line password changes now restart only the dashboard.
+- Upgrades keep existing passwords and do not require those users to change them.
+- Fixed the installer's final message, which named the wrong compatibility command.
+
 ## 0.4.3 - 2026-12-29
 
 - Renamed the project from Direwolf Control to PacketBeam. PacketBeam is an independent project that controls Dire Wolf and LinBPQ. It is not affiliated with Dire Wolf.

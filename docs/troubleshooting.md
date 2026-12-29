@@ -41,20 +41,19 @@ Another program, such as Graywolf, may also key the same radio. See [Another pro
 
 ## Forgot the password
 
-If you never changed it, the initial password may still be in:
-
-~~~bash
-sudo cat /etc/packetbeam/initial-password
-~~~
-
-Otherwise, set a new one:
+Set a new password:
 
 ~~~bash
 sudo packetbeam set-password
-sudo systemctl restart packetbeam.service
 ~~~
 
-Restarting the dashboard does not restart Dire Wolf.
+Or restore the default password, then sign in with `packetbeam` and choose a new one:
+
+~~~bash
+sudo packetbeam reset-password --default
+~~~
+
+Both commands restart only the dashboard and sign out its sessions. They do not restart Dire Wolf. Installations from before 0.4.4 may still have `/etc/packetbeam/initial-password` until the password is changed.
 
 ## Too many failed sign-in attempts
 

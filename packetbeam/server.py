@@ -8,6 +8,9 @@ CSRF token before changing anything. Host operations are delegated to system.py.
 from __future__ import annotations
 
 import getpass
+import html
+import pwd
+import subprocess
 import hmac
 import ipaddress
 import json
@@ -25,7 +28,8 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from . import ai, ax25, bbs, conf, responder, system
-from .auth import RateLimit, Sessions, hash_password, load_env, verify_password, write_env
+from .auth import (DEFAULT_PASSWORD, RateLimit, Sessions, callsign_names,
+                   hash_password, load_env, password_problem, verify_password, write_env)
 
 STATIC = Path(__file__).resolve().parent / "static"
 ENV_PATH = os.environ.get("PACKETBEAM_ENV", "/etc/packetbeam/control.env")
@@ -46,6 +50,8 @@ PACKET_RE = re.compile(r"\[[^\]]+\]\s+\S+>")
 
 sessions = Sessions()
 limiter = RateLimit()
+password_limiter = RateLimit()
+auth_lock = threading.RLock()
 settings: dict[str, str] = {}
 SSE_LIMIT = 4
 sse_slots = threading.BoundedSemaphore(SSE_LIMIT)
@@ -75,12 +81,37 @@ def reload_settings() -> None:
     merged = dict(settings)
     # The env file is root-only. The service user cannot read it, so systemd's
     # EnvironmentFile supplies the startup values. Keep those if the file is unreadable.
-    for key in ("DIREWOLF_CONF", "BIND", "PORT", "PASSWORD_HASH"):
+    for key in ("DIREWOLF_CONF", "BIND", "PORT", "PASSWORD_HASH", "MUST_CHANGE_PASSWORD"):
         if key in loaded:
             merged[key] = loaded[key]
         elif key not in merged and key in os.environ:
             merged[key] = os.environ[key]
+    if loaded:
+        # A missing flag belongs to an older installation whose password stays valid.
+        merged["MUST_CHANGE_PASSWORD"] = loaded.get("MUST_CHANGE_PASSWORD", loaded.get("must_change_password", "0"))
+    elif "MUST_CHANGE_PASSWORD" not in merged and "must_change_password" in os.environ:
+        merged["MUST_CHANGE_PASSWORD"] = os.environ["must_change_password"]
     settings = merged
+
+
+def must_change_password() -> bool:
+    """Return whether the signed-in user must replace the default password."""
+    value = settings.get("MUST_CHANGE_PASSWORD", settings.get("must_change_password", "0"))
+    return value.strip().lower() not in {"", "0", "false", "no"}
+
+
+def password_identities(text: str) -> list[str]:
+    """Collect names that must not be reused as the dashboard password."""
+    names = ["direwolfctl", "admin", "root", socket.gethostname(), socket.gethostname().split(".", 1)[0]]
+    names.extend(callsign_names(text))
+    for key in ("SUDO_USER", "USER", "LOGNAME"):
+        if os.environ.get(key):
+            names.append(os.environ[key])
+    try:
+        names.append(pwd.getpwuid(os.geteuid()).pw_name)
+    except KeyError:
+        pass
+    return names
 
 
 def conf_path() -> str:
@@ -95,7 +126,7 @@ def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 
 class Handler(BaseHTTPRequestHandler):
     """Handle browser and API requests for one connection."""
-    server_version = "PacketBeam/0.4.3"
+    server_version = "PacketBeam/0.4.4"
     sys_version = ""
     timeout = 30
 
@@ -188,6 +219,47 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return data
 
+    def _password_gate(self, method: str, path: str) -> bool:
+        """Allow a session using the default password to do only what is needed to change it."""
+        if not must_change_password() or not self._session():
+            return False
+        if method in {"GET", "HEAD"}:
+            if path in {"/set-password", "/static/app.css", "/static/set-password.js"}:
+                return False
+            if path in {"/", "/static/index.html"}:
+                self._send(303, b"", "text/plain; charset=utf-8", headers={"Location": "/set-password"})
+                return True
+        if method == "POST" and path in {"/api/change-password", "/api/password", "/api/logout"}:
+            return False
+        self.close_connection = True
+        self._json({"error": "password_change_required"}, 403)
+        return True
+
+    def _password_page(self) -> None:
+        """Serve the password page with the current session's CSRF token embedded."""
+        session = self._session()
+        if not session:
+            self._send(303, b"", "text/plain; charset=utf-8", headers={"Location": "/"})
+            return
+        required = must_change_password()
+        page = (STATIC / "set-password.html").read_text(encoding="utf-8")
+        page = page.replace("__CSRF__", html.escape(session["csrf"], quote=True))
+        page = page.replace("__REQUIRED__", "true" if required else "false")
+        self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
+
+    def _other_method(self) -> None:
+        if self._deny_if_remote():
+            return
+        if self._password_gate(self.command, urlparse(self.path).path):
+            return
+        self.close_connection = True
+        self._json({"error": "Method not allowed."}, 405)
+
+    do_PUT = _other_method
+    do_PATCH = _other_method
+    do_DELETE = _other_method
+    do_OPTIONS = _other_method
+
     def do_HEAD(self) -> None:
         """Serve headers for a GET route; _send omits the body for HEAD requests."""
         self.do_GET()
@@ -198,6 +270,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         parsed = urlparse(self.path)
         path = parsed.path
+        if self._password_gate("GET", path):
+            return
+        if path == "/set-password":
+            self._password_page()
+            return
         if path == "/":
             self._static("index.html", "text/html; charset=utf-8")
             return
@@ -205,6 +282,7 @@ class Handler(BaseHTTPRequestHandler):
             name = path[len("/static/"):]
             types = {
                 "app.js": "text/javascript; charset=utf-8",
+                "set-password.js": "text/javascript; charset=utf-8",
                 "app.css": "text/css; charset=utf-8",
                 "index.html": "text/html; charset=utf-8",
             }
@@ -279,6 +357,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         parsed = urlparse(self.path)
         path = parsed.path
+        if self._password_gate("POST", path):
+            return
         if path == "/api/login":
             self._login()
             return
@@ -330,8 +410,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/send":
             self._send_packet(data)
             return
-        if path == "/api/password":
-            self._change_password(data)
+        if path in {"/api/password", "/api/change-password"}:
+            with auth_lock:
+                # Another request may have changed the password while this one waited.
+                if sessions.get(self._cookie_token()) is not session:
+                    self._json({"error": "Please sign in.", "login_required": True}, 401)
+                    return
+                self._change_password(data)
             return
         if path == "/api/wizard/complete":
             self._json({
@@ -423,6 +508,16 @@ class Handler(BaseHTTPRequestHandler):
         data = self._read_json()
         if data is None:
             return
+        self._login_checked(data, ip)
+
+    def _login_checked(self, data: dict, ip: str) -> None:
+        with auth_lock:
+            if limiter.blocked(ip):
+                self._json({"error": "Too many failed sign-in attempts. Wait five minutes and try again."}, 429)
+                return
+            self._login_locked(data, ip)
+
+    def _login_locked(self, data: dict, ip: str) -> None:
         password = str(data.get("password", ""))
         if len(password) > 256:
             limiter.fail(ip)
@@ -438,7 +533,11 @@ class Handler(BaseHTTPRequestHandler):
         sessions.drop(self._cookie_token())
         token, csrf = sessions.create()
         cookie = f"dwctl_session={token}; HttpOnly; SameSite=Strict; Path=/"
-        self._json({"ok": True, "csrf": csrf, "setup_complete": setup_complete()}, headers={"Set-Cookie": cookie})
+        required = must_change_password()
+        payload = {"ok": True, "csrf": csrf, "must_change_password": required}
+        if not required:
+            payload["setup_complete"] = setup_complete()
+        self._json(payload, headers={"Set-Cookie": cookie})
 
     def _service(self, data: dict) -> None:
         """Run a confirmed start, stop, or restart action for Dire Wolf."""
@@ -653,14 +752,32 @@ class Handler(BaseHTTPRequestHandler):
         self._json({"ok": True, "message": f"The frame was handed to Dire Wolf on KISS port {port}."})
 
     def _change_password(self, data: dict) -> None:
-        """Verify and replace the dashboard password, update the running server, and sign out all sessions."""
-        current = str(data.get("current", ""))
-        new = str(data.get("new", ""))
-        if len(new) < 12:
-            self._json({"error": "Choose a new password of at least 12 characters."}, 400)
+        """Verify and replace the dashboard password, then replace every session with one new session."""
+        ip = self._peer()
+        if self._cross_site_login():
+            self._json({"error": "Change the password from the dashboard page itself."}, 403)
             return
-        if not verify_password(current, settings.get("PASSWORD_HASH", "")):
+        if password_limiter.blocked(ip) or limiter.blocked(ip):
+            self._json({"error": "Too many failed password attempts. Wait five minutes and try again."}, 429)
+            return
+        current = data.get("current", "")
+        new = data.get("new", "")
+        confirm = data.get("confirm")
+        if not isinstance(current, str) or not verify_password(current, settings.get("PASSWORD_HASH", "")):
+            password_limiter.fail(ip)
             self._json({"error": "The current password is not correct."}, 403)
+            return
+        exists, text, err = system.read_conf()
+        problem = password_problem(new, password_identities(text if exists and not err else ""))
+        if not problem and not isinstance(confirm, str):
+            problem = "Confirm the new password."
+        if not problem and confirm != new:
+            problem = "The new passwords do not match."
+        if not problem and new == current:
+            problem = "Choose a password different from the current password."
+        if problem:
+            password_limiter.fail(ip)
+            self._json({"error": problem}, 400)
             return
         hashed = hash_password(new)
         proc = system.run(["sudo", "-n", system.HELPER, "update-hash"], input_text=hashed + "\n")
@@ -668,10 +785,15 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": "The password could not be saved. Ask an administrator to run packetbeam set-password."}, 500)
             return
         settings["PASSWORD_HASH"] = hashed
+        settings.pop("must_change_password", None)
+        settings["MUST_CHANGE_PASSWORD"] = "0"
+        password_limiter.clear(ip)
+        limiter.clear(ip)
         sessions.drop_all()
+        token, csrf = sessions.create()
         self._json(
-            {"ok": True, "message": "Password updated. Sign in again with the new password."},
-            headers={"Set-Cookie": "dwctl_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0"},
+            {"ok": True, "csrf": csrf, "must_change_password": False, "message": "Password updated."},
+            headers={"Set-Cookie": f"dwctl_session={token}; HttpOnly; SameSite=Strict; Path=/"},
         )
 
     def _events(self) -> None:
@@ -1730,12 +1852,41 @@ def serve() -> None:
     httpd.serve_forever()
 
 
-def set_password() -> int:
-    """Prompt an administrator for a new dashboard password and store its hash.
+def cli_identities(values: dict[str, str]) -> list[str]:
+    """Read callsigns for password checks made by the administrator command line."""
+    path = Path(values.get("DIREWOLF_CONF", "/etc/direwolf.conf"))
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        text = ""
+    return password_identities(text)
 
-    The running service receives its settings at startup, so it must be restarted
-    to use a password changed with this command.
-    """
+
+def restart_dashboard() -> bool:
+    """Restart only the dashboard so it reloads the password and drops its in-memory sessions."""
+    if ENV_PATH != "/etc/packetbeam/control.env":
+        return True
+    try:
+        proc = subprocess.run(
+            ["/usr/bin/systemctl", "try-restart", "packetbeam.service"],
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return proc.returncode == 0
+
+
+def remove_initial_password(path: str) -> None:
+    """Remove the obsolete plain-text initial password from older installations."""
+    initial = Path(path).with_name("initial-password")
+    try:
+        initial.unlink(missing_ok=True)
+    except OSError as exc:
+        print(f"Could not remove {initial}: {exc}", file=sys.stderr)
+
+
+def set_password() -> int:
+    """Prompt an administrator for a new dashboard password and store its hash."""
     if os.geteuid() != 0:
         print("Run set-password as root, for example: sudo packetbeam set-password", file=sys.stderr)
         return 1
@@ -1746,23 +1897,65 @@ def set_password() -> int:
     if first != second:
         print("The passwords did not match.", file=sys.stderr)
         return 1
-    if len(first) < 12:
-        print("Use at least 12 characters.", file=sys.stderr)
+    problem = password_problem(first, cli_identities(values))
+    if problem:
+        print(problem, file=sys.stderr)
         return 1
     values["PASSWORD_HASH"] = hash_password(first)
+    values.pop("must_change_password", None)
+    values["MUST_CHANGE_PASSWORD"] = "0"
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     write_env(path, values)
+    remove_initial_password(path)
     print("Password updated.")
-    return 0
+    return finish_password_update()
+
+
+def finish_password_update() -> int:
+    if restart_dashboard():
+        print("The dashboard will use the new password. Existing dashboard sessions have ended.")
+        return 0
+    print("The new password was saved, but the dashboard could not be restarted. Run: sudo systemctl restart packetbeam.service", file=sys.stderr)
+    return 1
+
+
+def reset_password(argv: list[str]) -> int:
+    """Restore the default password and require the user to change it at the next sign-in."""
+    if argv != ["--default"]:
+        print("Usage: sudo packetbeam reset-password --default", file=sys.stderr)
+        return 2
+    if os.geteuid() != 0:
+        print("Run reset-password as root, for example: sudo packetbeam reset-password --default", file=sys.stderr)
+        return 1
+    path = ENV_PATH
+    if not Path(path).is_file() or Path(path).is_symlink():
+        print(f"Cannot reset the password: {path} is missing or is a symbolic link.", file=sys.stderr)
+        return 1
+    values = load_env(path)
+    if not values:
+        print(f"Cannot read {path}.", file=sys.stderr)
+        return 1
+    values["PASSWORD_HASH"] = hash_password(DEFAULT_PASSWORD)
+    values.pop("must_change_password", None)
+    values["MUST_CHANGE_PASSWORD"] = "1"
+    write_env(path, values)
+    remove_initial_password(path)
+    print(f"Password reset. Log in with the default password: {DEFAULT_PASSWORD}. You must change it before using the dashboard.")
+    return finish_password_update()
 
 
 def main(argv: list[str] | None = None) -> int:
     """Handle command-line arguments. With no command, start the dashboard server."""
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] == "set-password":
+        if len(argv) != 1:
+            print("Usage: sudo packetbeam set-password", file=sys.stderr)
+            return 2
         return set_password()
+    if argv and argv[0] == "reset-password":
+        return reset_password(argv[1:])
     if argv and argv[0] in {"-h", "--help", "help"}:
-        print("Usage: packetbeam [serve|set-password]")
+        print("Usage: packetbeam [serve|set-password|reset-password --default]")
         return 0
     serve()
     return 0

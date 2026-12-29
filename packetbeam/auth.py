@@ -54,6 +54,40 @@ def verify_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(actual, expected)
 
 
+DEFAULT_PASSWORD = "packetbeam"
+MIN_PASSWORD_LEN = 8
+
+
+def password_problem(password: str, identities=()) -> str | None:
+    """Return why a new password is not acceptable, or None if it meets the rules."""
+    if not isinstance(password, str):
+        return "Enter a new password."
+    if len(password) < MIN_PASSWORD_LEN:
+        return "Choose a new password of at least 8 characters."
+    if len(password) > MAX_PASSWORD_LEN:
+        return "Choose a new password of at most 256 characters."
+    if not password.strip():
+        return "The new password cannot be only spaces."
+    candidate = password.strip().casefold()
+    if candidate == DEFAULT_PASSWORD:
+        return "The new password cannot be the default password."
+    for identity in identities:
+        if identity and candidate == str(identity).strip().casefold():
+            return "The new password cannot be your username or callsign."
+    return None
+
+
+def callsign_names(text: str) -> list[str]:
+    """Collect configured callsigns, with and without their SSID."""
+    names = []
+    for line in (text or "").splitlines():
+        parts = line.split("#", 1)[0].split()
+        if len(parts) >= 2 and parts[0].upper() == "MYCALL":
+            call = parts[1].strip()
+            names.extend([call, call.split("-", 1)[0]])
+    return names
+
+
 def load_env(path: str) -> dict[str, str]:
     """Read the dashboard settings file, returning an empty mapping if it cannot be read.
 

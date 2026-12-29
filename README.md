@@ -28,8 +28,8 @@ sudo ./install.sh
 
 Then:
 
-1. Show the initial password on that computer with `sudo cat /etc/packetbeam/initial-password`.
-2. Open `http://<machine-address>:8765` and sign in.
+1. Open `http://<machine-address>:8765` in your browser.
+2. Sign in with the default password `packetbeam` and choose your own password.
 3. Follow the [setup wizard](docs/setup-wizard.md).
 4. Open **Health check** if something looks wrong.
 
@@ -97,7 +97,8 @@ The file `/etc/packetbeam/control.env` is owned by root and can be read only by 
 | `BIND` | `0.0.0.0` | Address the dashboard listens on. The server still rejects clients outside private networks. |
 | `PORT` | `8765` | TCP port. |
 | `DIREWOLF_CONF` | `/etc/direwolf.conf` | Dire Wolf configuration file. |
-| `PASSWORD_HASH` | generated at install | Password hash. Change the password with `sudo packetbeam set-password`, then restart the dashboard service. |
+| `PASSWORD_HASH` | generated at install | Password hash. Change the password with `sudo packetbeam set-password`. |
+| `MUST_CHANGE_PASSWORD` | `1` on new installs | `1` means the user must choose a new password after signing in. Older installations without this setting keep their existing password. |
 
 ## Roadmap
 

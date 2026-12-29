@@ -40,6 +40,10 @@ async function api(path, options = {}) {
   let data = {};
   try { data = text ? JSON.parse(text) : {}; } catch { data = { error: text || "Unexpected response." }; }
   if (res.status === 401 && path !== "/api/login") showLogin();
+  if (res.status === 403 && data.error === "password_change_required") {
+    if (state.events) { state.events.close(); state.events = null; }
+    window.location.replace("/set-password");
+  }
   data._status = res.status;
   return data;
 }
@@ -281,10 +285,11 @@ function renderWizard() {
   $("wiz-steps").innerHTML = wizardSteps.map((name, i) => '<span class="' + (i === state.wizard ? "on" : "") + '">' + (i + 1) + ". " + name + "</span>").join("");
   const body = $("wiz-body");
   if (state.wizard === 0) {
-    body.innerHTML = "<p>You are signed in. You can change the dashboard password now, or keep the initial one and change it later.</p>"
-      + '<label>Current password</label><input id="wiz-current" type="password">'
-      + '<label>New password (at least 12 characters)</label><input id="wiz-new" type="password">'
-      + '<p class="help">The initial password is stored only on this machine, in a root-only file. It is never placed in the project repository.</p>';
+    body.innerHTML = "<p>You are signed in. You can change the dashboard password now, or keep your current one and change it later with <b>Change password</b> at the top of the page.</p>"
+      + '<label for="wiz-current">Current password</label><input id="wiz-current" type="password" autocomplete="current-password">'
+      + '<label for="wiz-new">New password (at least 8 characters)</label><input id="wiz-new" type="password" autocomplete="new-password" minlength="8" maxlength="256">'
+      + '<label for="wiz-confirm">Confirm new password</label><input id="wiz-confirm" type="password" autocomplete="new-password" maxlength="256">'
+      + '<p class="help">Do not use the default password, your username, or your callsign.</p>';
   } else if (state.wizard === 1) {
     body.innerHTML = "<p>Set the station callsign. Use your call, and an SSID if you want one, such as N0CALL-7.</p>"
       + '<label>MYCALL</label><input id="wiz-call" placeholder="N0CALL" value="' + escapeHtml(state.wizCall) + '">'
@@ -337,6 +342,7 @@ $("login-form").addEventListener("submit", async (event) => {
   }
   state.csrf = data.csrf;
   $("password").value = "";
+  if (data.must_change_password) { window.location.replace("/set-password"); return; }
   showApp();
   const help = await api("/api/help");
   state.help = help.help || {};
@@ -442,8 +448,10 @@ $("wiz-close").addEventListener("click", () => $("wizard").close());
 $("wiz-back").addEventListener("click", () => { if (state.wizard > 0) { state.wizard -= 1; renderWizard(); } });
 $("wiz-next").addEventListener("click", async () => {
   if (state.wizard === 0 && $("wiz-new") && $("wiz-new").value) {
-    const data = await api("/api/password", { method: "POST", body: JSON.stringify({ current: $("wiz-current").value, new: $("wiz-new").value }) });
+    if ($("wiz-new").value !== $("wiz-confirm").value) { banner("The new passwords do not match.", "bad"); return; }
+    const data = await api("/api/password", { method: "POST", body: JSON.stringify({ current: $("wiz-current").value, new: $("wiz-new").value, confirm: $("wiz-confirm").value }) });
     if (data.error) { banner(data.error, "bad"); return; }
+    state.csrf = data.csrf;
     banner("Password updated.", "ok");
   }
   if (state.wizard === 1) {

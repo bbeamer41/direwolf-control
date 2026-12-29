@@ -253,13 +253,18 @@ def update_hash() -> int:
     found = False
     if ENV.exists():
         for line in ENV.read_text(encoding="utf-8").splitlines():
-            if line.startswith("PASSWORD_HASH="):
-                lines.append("PASSWORD_HASH=" + value)
+            key = line.split("=", 1)[0].strip()
+            if key == "PASSWORD_HASH":
+                if not found:
+                    lines.append("PASSWORD_HASH=" + value)
                 found = True
+            elif key in {"MUST_CHANGE_PASSWORD", "must_change_password"}:
+                continue
             else:
                 lines.append(line)
     if not found:
         lines.append("PASSWORD_HASH=" + value)
+    lines.append("MUST_CHANGE_PASSWORD=0")
     tmp = ENV.with_name(".control.env.dwctl.tmp")
     if tmp.exists() or _is_symlink(tmp):
         os.unlink(tmp)
@@ -267,6 +272,10 @@ def update_hash() -> int:
     os.replace(tmp, ENV)
     os.chmod(ENV, 0o600)
     os.chown(ENV, 0, 0)
+    try:
+        ENV.with_name("initial-password").unlink(missing_ok=True)
+    except OSError as exc:
+        print(f"Could not remove the old initial password file: {exc}", file=sys.stderr)
     print("updated")
     return 0
 

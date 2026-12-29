@@ -1,6 +1,8 @@
 # Using the dashboard
 
-The top of the page shows **PacketBeam** and the computer's name. **Setup wizard** opens the [setup wizard](setup-wizard.md). **Sign out** ends your session.
+The top of the page shows **PacketBeam** and the computer's name. **Setup wizard** opens the [setup wizard](setup-wizard.md). **Change password** lets you choose a new password. **Sign out** ends your session.
+
+On the first sign-in after a new installation, or after `sudo packetbeam reset-password --default`, PacketBeam opens **Set your password**. Enter the current password, the new password, and the new password again. The new password must be 8 to 256 characters. It cannot be `packetbeam` (in any mix of upper and lower case), your username, or your callsign. **Show passwords** reveals what you typed. After you save, the dashboard opens.
 
 Below that is a row of tabs. On a phone, the tabs wrap onto more than one line. Messages about your actions appear in a banner under the tabs.
 

@@ -8,18 +8,17 @@ Nothing in the wizard starts Dire Wolf. The wizard also never opens the Digirig'
 
 ## Step 1: Password
 
-**What you see:** two empty fields, **Current password** and **New password (at least 12 characters)**.
+**What you see:** three empty fields, **Current password**, **New password (at least 8 characters)**, and **Confirm new password**.
 
 You are already signed in. You can either:
 
-- Leave both fields empty and select **Next** to keep your current password.
-- Enter the current password, enter a new one, and select **Next**.
+- Leave the new password empty and select **Next** to keep your current password.
+- Enter the current password, enter and confirm a new one, and select **Next**.
 
-The password is changed as soon as you move on from this step. If you did change it, the dashboard signs out every session, and the next steps will ask you to sign in again. The simplest approach is to change the password from the command line before starting the wizard:
+The password is changed as soon as you move on from this step. Other sessions are signed out, and your browser stays signed in. You can also change the password from the command line:
 
 ```bash
 sudo packetbeam set-password
-sudo systemctl restart packetbeam
 ```
 
 This restarts only the dashboard, not Dire Wolf.

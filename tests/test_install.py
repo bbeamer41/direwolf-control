@@ -172,5 +172,48 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
 
 
+    def test_new_install_uses_default_password_and_requires_change(self):
+        from packetbeam.auth import load_env, verify_password
+        port = free_port()
+        result = self.run_install("--port", str(port))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        etc = self.prefix / "etc/packetbeam"
+        env = etc / "control.env"
+        values = load_env(str(env))
+        self.assertEqual(values["MUST_CHANGE_PASSWORD"], "1")
+        self.assertTrue(values["PASSWORD_HASH"].startswith("pbkdf2_sha256$"))
+        self.assertTrue(verify_password("packetbeam", values["PASSWORD_HASH"]))
+        self.assertFalse((etc / "initial-password").exists())
+        self.assertEqual(sorted(x.name for x in etc.iterdir()), ["control.env"])
+        self.assertEqual(stat.S_IMODE(env.stat().st_mode), 0o600)
+        self.assertIn("Log in with the default password: packetbeam", result.stdout)
+        self.assertIn("You must change this password", result.stdout)
+
+        # Upgrading before the first password change keeps the requirement.
+        before = env.read_bytes()
+        again = self.run_install()
+        self.assertEqual(again.returncode, 0, again.stdout + again.stderr)
+        self.assertEqual(env.read_bytes(), before)
+
+    def test_upgrade_keeps_existing_password_unflagged(self):
+        from packetbeam.auth import hash_password, load_env, verify_password
+        port = free_port()
+        etc = self.prefix / "etc/packetbeam"
+        etc.mkdir(parents=True)
+        env = etc / "control.env"
+        env.write_text("BIND=0.0.0.0\nPORT=%s\nDIREWOLF_CONF=/etc/direwolf.conf\nPASSWORD_HASH=%s\n"
+                       % (port, hash_password("existing-secret")))
+        env.chmod(0o600)
+        before = env.read_bytes()
+        result = self.run_install()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(env.read_bytes(), before)
+        values = load_env(str(env))
+        self.assertNotIn("MUST_CHANGE_PASSWORD", values)
+        self.assertTrue(verify_password("existing-secret", values["PASSWORD_HASH"]))
+        self.assertNotIn("default password: packetbeam", result.stdout)
+        self.assertIn("Log in with your existing dashboard password.", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
