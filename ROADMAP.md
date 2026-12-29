@@ -12,14 +12,8 @@ Each milestone ships as its own GitHub release, with docs updated in the same re
 - **v0.3.0**: BBS station foundation with LinBPQ node, BBS, and chat over Dire Wolf KISS, managed from the dashboard; first supervised receive-only run completed.
 - **v0.3.2**: AI helper cleanup; the AI helper and on-air responder use Ollama only.
 - **v0.3.3**: support for Ollama thinking models, with thinking off by default and always off for the on-air responder.
-
-## v0.4: BBS and link tools
-
-- BBS page: node status, connected users, links, and message counts, read from LinBPQ.
-- LinBPQ config editor with validation, diff preview, and backups, the same as the Dire Wolf editor.
-- Forwarding and AXIP link status.
-- First supervised on-air test while the operator monitors the frequency.
-- Leftover hardening: Origin check on login, a request thread cap, a tighter backup sudo rule, following `LOGDIR` files, and restoring backups from a list.
+- **v0.3.4**: whole-repo polish pass, clean 67-character responder reply trimming, Origin check on login, live log keepalive and cap, helper write hardening.
+- **v0.4.0**: BBS & Links page (node/KISS status, heard stations, recent AX.25 connects, BBS message counts, AXIP link summary, connect guide, sysop links), guided + raw LinBPQ `bpq32.cfg` editor with validation/diff/backups, supervised on-air test checklist, request thread cap, tighter sudoers backup rules, KissDecoder overflow drop, and `scripts/uninstall.sh`. (Operator-supervised on-air test itself and `LOGDIR` file following remain for live radio testing / follow-up.)
 
 ## v0.5: AI on the BBS
 

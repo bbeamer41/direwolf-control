@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0 - 2026-12-29
+
+- Added a **BBS & Links** page with read-only node and BBS status: LinBPQ service state, KISS link status to Dire Wolf, stored BBS message count, AXIP link summary, stations heard and recent AX.25 connects/disconnects from Dire Wolf logs, LinBPQ MHEARD and recent BBS log lines, a tailored "how to connect to your BBS" guide, and LAN/Tailscale sysop links to LinBPQ's web UI and telnet port.
+- Added a guided and raw **LinBPQ configuration editor** for `/opt/linbpq/bpq32.cfg` with validation (including `NODEALIAS` length, interval bounds, and `TXTAIL` checks in milliseconds), diff preview, automatic backups, backup restore previews, and atomic saves through `dwctl-helper`. Saving never starts or restarts LinBPQ and tells you when a restart is needed.
+- Added a guided **On-air test** checklist page to prepare for a supervised transmit test. It runs read-only pre-flight checks (Dire Wolf running, active `PTT` line, `MYCALL`, `ADEVICE`, and LinBPQ `TXTAIL`) and requires explicit operator confirmations at each step before enabling a single gated test frame. Nothing transmits automatically.
+- Finished leftover hardening from 0.3.4: capped concurrent web server request threads (returning HTTP 503 if full), tightened the sudoers `read-backup` rule from `*` to exact timestamped backup patterns, updated `KissDecoder` to drop oversized frames instead of passing truncated ones, restricted backup previews to their own config type so passwords cannot cross over, and added `scripts/uninstall.sh`.
+- Expanded `docs/bbs-linbpq.md`, added `docs/on-air-test.md`, and updated `docs/uninstall.md`, `README.md`, and `ROADMAP.md`.
+
 ## 0.3.4 - 2026-12-29
 
 - On-air responder replies that are longer than 67 characters now end cleanly. The reply keeps a complete sentence when one fits, and otherwise ends at the last whole word instead of being cut mid-word.

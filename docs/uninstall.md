@@ -4,6 +4,14 @@ These steps remove the dashboard only. They do not remove Dire Wolf and do not c
 
 ## Remove the dashboard
 
+You can run the uninstall script from the repository:
+
+~~~bash
+sudo ./scripts/uninstall.sh
+~~~
+
+Pass `--purge` to also remove `/etc/direwolf-control` and `/var/lib/direwolf-control`. Or run the commands by hand:
+
 ~~~bash
 sudo systemctl disable --now direwolf-control.service
 sudo rm -f /etc/systemd/system/direwolf-control.service

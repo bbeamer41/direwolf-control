@@ -59,7 +59,8 @@ The installer does not start Dire Wolf, and it does not transmit anything.
 | [Troubleshooting](docs/troubleshooting.md) | Common problems and fixes |
 | [AI helper](docs/ai-assistant.md) | Optional local AI help with Ollama: setup, models, and limits |
 | [On-air AI responder](docs/on-air-responder.md) | Short AI replies to APRS messages received over the radio, dry-run first |
-| [BBS station with LinBPQ](docs/bbs-linbpq.md) | Packet node, BBS, and chat with LinBPQ on top of Dire Wolf |
+| [BBS station with LinBPQ](docs/bbs-linbpq.md) | Packet node, BBS, chat, LinBPQ config editor, and link tools |
+| [Supervised on-air test](docs/on-air-test.md) | Guided pre-flight checklist before your first transmit test |
 | [Glossary](docs/glossary.md) | Terms explained |
 
 | For administrators and developers | |

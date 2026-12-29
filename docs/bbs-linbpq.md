@@ -80,6 +80,25 @@ The **Health check** page adds:
 - **LinBPQ KISS connection**: when LinBPQ is running, whether Dire Wolf's KISS port accepts a connection. The check opens a connection and sends nothing.
 - **LinBPQ port conflicts**: whether another program already uses the telnet or web port LinBPQ wants.
 
+## BBS & Links page
+
+The **BBS & Links** tab gives a read-only overview of your packet node and BBS without logging into LinBPQ automatically or transmitting:
+
+- **Node & KISS link status**: shows whether `linbpq.service` is running, the configured node callsign and alias, whether Dire Wolf and LinBPQ agree on the KISS TCP port, and whether an established local TCP connection exists.
+- **BBS messages and AXIP links**: counts stored message files in `/opt/linbpq/Mail` read-only, notes whether `DIRMES.SYS` is present, and lists any configured AXIP `MAP` links.
+- **How to connect to your BBS**: shows plain-language instructions tailored to your station's `NODECALL`, `NODEALIAS`, `APPLICATION` lines (such as `BBS` and `CHAT`), and frequency.
+- **Stations heard & recent connects**: extracts stations heard, recent audio levels, and AX.25 session frames (`SABM`, `UA`, `DISC`, `DM`) from Dire Wolf's recent journal, plus LinBPQ's saved `MHSave.txt` and recent BBS log lines. All packet text is rendered as plain text, never HTML.
+- **Sysop links**: links to LinBPQ's web UI (for example port 8080) and lists its telnet port, with a reminder that they are LAN/Tailscale only and reachable only when LinBPQ is running.
+
+## LinBPQ configuration editor
+
+The **BBS & Links** tab includes a guided and raw editor for `/opt/linbpq/bpq32.cfg`:
+
+- **Guided fields**: edit `NODECALL`, `NODEALIAS` (up to 6 characters), `LOCATOR` (grid square or `NONE`), `IDINTERVAL`, `BTINTERVAL`, `NODESINTERVAL`, KISS port parameters (`IPADDR`, `TCPPORT`, `TXDELAY`, `TXTAIL`, `PERSIST`, `SLOTTIME`), and `APPLICATION` lines while preserving comments, `CTEXT:`, `INFOMSG:`, and passwords.
+- **KISS timing units**: LinBPQ specifies `TXDELAY`, `TXTAIL`, and `SLOTTIME` in **milliseconds** (unlike Dire Wolf's 10 ms units). For example, `TXTAIL=100` in `bpq32.cfg` equals 100 ms (matching `TXTAIL 10` in `direwolf.conf`). If `TXTAIL` is omitted, LinBPQ defaults to 30 ms, which can clip the end of packets; the validator warns when `TXTAIL` is missing or below 50 ms.
+- **Raw editor, diff, validation, and backups**: passwords are always masked as `********` in the editor and restored automatically on save. Every save validates the file, writes a timestamped backup in `/var/lib/direwolf-control/backups/`, replaces `/opt/linbpq/bpq32.cfg` atomically through the root helper, and **never starts or restarts LinBPQ**. If LinBPQ is running, the dashboard tells you a restart is needed.
+- **Restoring backups**: select **Preview restore** on any `bpq32.cfg.*` backup to review the masked diff before saving.
+
 ## Sysop access
 
 LinBPQ's web management listens on the HTTP port in `bpq32.cfg` (8080 in the prepared proposal), and telnet on the telnet port (8010). LinBPQ listens on all network interfaces, so keep these ports on your LAN or Tailscale and never forward them from the internet.
