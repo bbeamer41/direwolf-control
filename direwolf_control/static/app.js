@@ -580,23 +580,85 @@ function fillModels(models, selected) {
   select.value = selected || "";
 }
 
+const AI_BACKEND_TEXT = {
+  ollama: {
+    label: "Ollama address",
+    placeholder: "http://127.0.0.1:11434",
+    help: "Use http://127.0.0.1:11434 if Ollama runs on this computer. For another computer on your home network or Tailscale, use its address, for example http://192.168.1.50:11434. Only local addresses are allowed.",
+    tokenLabel: "Access token (optional)",
+    tokenPlaceholder: "Only needed if Ollama is behind a proxy that requires a token",
+  },
+  llamacpp: {
+    label: "llama-server address",
+    placeholder: "http://127.0.0.1:8081",
+    help: "Use the address of llama-server, on this computer or another computer on your home network or Tailscale, for example http://192.168.1.50:8081. Only local addresses are allowed.",
+    tokenLabel: "API key (optional)",
+    tokenPlaceholder: "Only needed if llama-server was started with --api-key",
+  },
+};
+
+function aiBackend() {
+  return $("ai-backend").value === "llamacpp" ? "llamacpp" : "ollama";
+}
+
+function urlPort(value) {
+  try { const u = new URL(value); return u.port || (u.protocol === "https:" ? "443" : "8080"); } catch (e) { return ""; }
+}
+
+function updateAiBackendUi() {
+  const backend = aiBackend();
+  const text = AI_BACKEND_TEXT[backend];
+  $("ai-url-label").textContent = text.label;
+  $("ai-url").placeholder = text.placeholder;
+  $("ai-url-help").textContent = text.help;
+  $("ai-token-label").textContent = text.tokenLabel;
+  $("ai-token").placeholder = text.tokenPlaceholder;
+  const tokens = (aiState.settings && aiState.settings.tokens_set) || {};
+  const set = aiState.settings ? !!tokens[backend] : false;
+  const noun = backend === "llamacpp" ? "API key" : "token";
+  $("ai-token-state").textContent = set ? "A " + noun + " is saved. Leave this blank to keep it." : "No " + noun + " is saved. Most home setups do not need one.";
+  updateLlamaWarning();
+}
+
+function updateLlamaWarning() {
+  const show = aiBackend() === "llamacpp" && urlPort($("ai-url").value.trim()) === "8080";
+  $("ai-llama-warning").classList.toggle("hidden", !show);
+}
+
+$("ai-backend").addEventListener("change", () => {
+  const backend = aiBackend();
+  const saved = aiState.settings || {};
+  const slots = saved.backends || {};
+  const defaults = saved.default_urls || {};
+  const slot = slots[backend] || {};
+  $("ai-url").value = slot.url || defaults[backend] || AI_BACKEND_TEXT[backend].placeholder;
+  $("ai-token").value = "";
+  $("ai-clear-token").checked = false;
+  fillModels([], slot.model || "");
+  $("ai-test-result").textContent = "";
+  updateAiBackendUi();
+});
+$("ai-url").addEventListener("input", updateLlamaWarning);
+
 function showAiState(data) {
   aiState.enabled = !!data.enabled;
   $("ai-state").textContent = data.enabled
     ? "The AI helper is on. Model: " + (data.model || "none") + ". Address: " + data.url
-    : "The AI helper is off. Enter your Ollama address, test the connection, choose a model, then turn it on.";
+    : "The AI helper is off. Choose the AI backend, enter its address, test the connection, choose a model, then turn it on.";
   document.querySelectorAll(".ai-only").forEach((el) => el.classList.toggle("hidden", !data.enabled));
 }
 
 async function loadAi() {
   const data = await api("/api/ai/settings");
   if (data.login_required) return;
+  aiState.settings = data;
   $("ai-enabled").checked = !!data.enabled;
+  $("ai-backend").value = data.backend === "llamacpp" ? "llamacpp" : "ollama";
   $("ai-url").value = data.url || data.default_url || "";
   $("ai-timeout").value = data.timeout || "";
   $("ai-token").value = "";
   $("ai-clear-token").checked = false;
-  $("ai-token-state").textContent = data.token_set ? "A token is saved. Leave this blank to keep it." : "No token is saved. Most home setups do not need one.";
+  updateAiBackendUi();
   fillModels([], data.model || "");
   showAiState(data);
   if (data.enabled) loadAiContext();
@@ -610,6 +672,7 @@ async function loadAiContext() {
 function aiSettingsBody() {
   const body = {
     enabled: $("ai-enabled").checked,
+    backend: aiBackend(),
     url: $("ai-url").value.trim(),
     model: $("ai-model").value,
     clear_token: $("ai-clear-token").checked,
@@ -621,10 +684,10 @@ function aiSettingsBody() {
 
 $("ai-test").addEventListener("click", async () => {
   $("ai-test-result").textContent = "Testing...";
-  const body = { url: $("ai-url").value.trim(), model: $("ai-model").value, clear_token: $("ai-clear-token").checked };
+  const body = { backend: aiBackend(), url: $("ai-url").value.trim(), model: $("ai-model").value, clear_token: $("ai-clear-token").checked };
   if ($("ai-token").value.trim()) body.token = $("ai-token").value.trim();
   const data = await api("/api/ai/test", { method: "POST", body: JSON.stringify(body) });
-  $("ai-test-result").textContent = data.message || data.error || "No answer.";
+  $("ai-test-result").textContent = (data.message || data.error || "No answer.") + (data.warning ? " " + data.warning : "");
   if (data.models && data.models.length) fillModels(data.models, $("ai-model").value);
 });
 
@@ -634,7 +697,7 @@ $("ai-save").addEventListener("click", async () => {
   $("ai-save-result").textContent = data.message || "Saved.";
   $("ai-token").value = "";
   $("ai-clear-token").checked = false;
-  $("ai-token-state").textContent = data.token_set ? "A token is saved. Leave this blank to keep it." : "No token is saved. Most home setups do not need one.";
+  if (!data.error) { aiState.settings = data; updateAiBackendUi(); }
   showAiState(data);
   if (data.enabled) loadAiContext();
 });

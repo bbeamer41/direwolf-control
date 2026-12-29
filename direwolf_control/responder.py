@@ -289,11 +289,11 @@ def build_messages(responder_call: str, about: str, question: str, now: str | No
 
 
 def ask_model(state_dir: Path, messages: list[dict], timeout: float = 60) -> str:
-    """Ask the configured Ollama model and return the full reply text."""
+    """Ask the configured AI model (Ollama or llama.cpp) and return the full reply text."""
     settings = ai.load_settings(state_dir)
     if not settings.get("model"):
         raise ai.AIError("No AI model is selected. Choose one on the AI helper page.")
-    target = ai.check_url(settings["url"])
+    target = ai.backend_for_settings(settings).check_url(settings["url"])
     parts = list(ai.chat_stream(target, settings["model"], messages, ai.load_token(state_dir), timeout))
     return "".join(parts)
 
