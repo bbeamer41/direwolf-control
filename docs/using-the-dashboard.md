@@ -158,9 +158,9 @@ The page reads the systemd journal. If your Dire Wolf service writes its output 
 
 ## AI helper
 
-The **AI helper** is optional and off by default. It connects to [Ollama](ai-assistant.md), which runs AI models on your own computer or another computer on your network.
+The **AI helper** is optional and off by default. It connects to [Ollama or llama.cpp](ai-assistant.md), which run AI models on your own computer or another computer on your network.
 
-- **Settings**: enter the Ollama address, select **Test connection**, choose a model, turn the helper on, and save.
+- **Settings**: choose the AI backend (Ollama or llama.cpp), enter its address, select **Test connection**, choose a model, turn the helper on, and save.
 - **Ask about my station**: type a question. The answer appears as it is written. **Stop** ends an answer early.
 - **What the AI sees**: shows the station information sent with your questions. Passcodes are removed.
 - **Suggest a config change**: describe a change. The helper's proposed lines appear as a diff. Select **Open in the configuration editor** to review it there. Nothing is saved until you save it yourself.

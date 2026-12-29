@@ -144,7 +144,7 @@ Remember that Dire Wolf itself can run commands through some configuration setti
 
 ## AI helper
 
-The optional AI helper makes outgoing requests from the dashboard to an Ollama server. That creates a risk called **SSRF** (server-side request forgery): a bad address could make the dashboard contact something it should not.
+The optional AI helper makes outgoing requests from the dashboard to an AI server: Ollama, or llama.cpp's llama-server. Both backends use the same guard. That creates a risk called **SSRF** (server-side request forgery): a bad address could make the dashboard contact something it should not.
 
 The address guard prevents this:
 
@@ -154,11 +154,11 @@ The address guard prevents this:
 - Redirects are not followed.
 - Replies are limited in size, and requests have timeouts.
 
-The optional access token is stored in `/var/lib/direwolf-control/ai-token`, mode `0600`, owned by `direwolfctl`. It is never sent back to the browser, never stored in `ai.json`, and never logged. The other AI settings are in `/var/lib/direwolf-control/ai.json`, also mode `0600`.
+The optional access token is stored in `/var/lib/direwolf-control/ai-token`, mode `0600`, owned by `direwolfctl`. The optional llama.cpp API key is stored separately in `/var/lib/direwolf-control/ai-llamacpp-key`, with the same mode and owner, and is sent only as an `Authorization: Bearer` header to the llama-server address. Neither secret is sent back to the browser, stored in `ai.json`, or logged. The other AI settings are in `/var/lib/direwolf-control/ai.json`, also mode `0600`.
 
-The AI helper sends text to Ollama and displays the reply as plain text. Model output is never treated as HTML. The helper has no tools, so it cannot call dashboard actions. Suggested configuration lines go only to the normal diff preview and are never saved automatically.
+The AI helper sends text to the selected AI server and displays the reply as plain text. Model output is never treated as HTML. The helper has no tools, so it cannot call dashboard actions. Suggested configuration lines go only to the normal diff preview and are never saved automatically.
 
-Context sent to Ollama includes the configuration with APRS-IS passcodes removed, health check results, and recent log lines. AI requests are limited to 20 per 5 minutes, and at most two answers can stream at once.
+Context sent to the AI server includes the configuration with APRS-IS passcodes removed, health check results, and recent log lines. AI requests are limited to 20 per 5 minutes, and at most two answers can stream at once.
 
 ## On-air responder
 

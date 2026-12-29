@@ -48,7 +48,7 @@ If the dashboard restarts while Live is on, the responder comes back in **Dry-ru
 | Blocklist | empty | These callsigns are never answered. |
 | About this station | empty | Up to 300 characters that the model may use, for example "Home station in Denton, Texas." Do not put passwords, passcodes, or private details here. |
 
-The model and Ollama address come from the AI helper settings. The AI helper does not have to be turned on for the responder, but a model must be selected.
+The model and the AI server address come from the AI helper settings. Either backend works: Ollama, or llama.cpp (llama-server). See [AI helper](ai-assistant.md#ollama-or-llamacpp). The AI helper does not have to be turned on for the responder, but a model must be selected.
 
 ## Messages it ignores
 
@@ -86,7 +86,7 @@ Before a reply is used, it is cleaned and checked. Replies with rude language, o
 
 You can test without a radio:
 
-1. On the **AI helper** page, make sure the Ollama address and model are set.
+1. On the **AI helper** page, make sure the AI backend, its address, and the model are set. Use **Test connection** to check that the server answers.
 2. Open **On-air responder** and select **Dry-run**. Simulation also works while the responder is Off.
 3. Under **Simulate a received message**, enter a sender such as `N0CALL-7`, a message such as `What is APRS?`, and optionally a message number.
 4. Select **Simulate**. The result appears below the button and in the responder log, marked **(simulated)** with the result **dry-run**.
