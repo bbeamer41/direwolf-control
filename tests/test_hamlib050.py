@@ -289,7 +289,10 @@ class HelperTests(unittest.TestCase):
 
         self.h._rig_systemctl = fake_systemctl
         self.h._rig_port_busy = lambda: []
-        self.patches = [mock.patch("os.path.exists", side_effect=lambda p: True if p == "/usr/bin/rigctld" else os.path.exists(p)),
+        # Path.exists on Python 3.14 calls os.path.exists. Keep the original
+        # so this stand-in does not call itself.
+        real_exists = os.path.exists
+        self.patches = [mock.patch("os.path.exists", side_effect=lambda p: True if p == "/usr/bin/rigctld" else real_exists(p)),
                         mock.patch("pwd.getpwnam", return_value=object())]
         for p in self.patches:
             p.start()
@@ -372,9 +375,14 @@ class StaticUiTests(unittest.TestCase):
         self.assertNotIn("systemctl start packetbeam-rigctld", text)
         self.assertNotIn("systemctl enable packetbeam-rigctld", text)
 
+    def test_hamlib_handlers_belong_to_the_dashboard(self):
+        from packetbeam.server import Handler
+        for name in ("_hamlib_settings", "_hamlib_service", "_hamlib_frequency"):
+            self.assertTrue(callable(getattr(Handler, name, None)), name)
+
     def test_version(self):
         from packetbeam import __version__
-        self.assertEqual(__version__, "0.5.0")
+        self.assertEqual(__version__, "0.5.1")
 
     def test_docs(self):
         doc = (ROOT / "docs" / "radio-control-hamlib.md").read_text()

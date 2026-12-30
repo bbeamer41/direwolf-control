@@ -34,6 +34,7 @@ Each milestone ships as its own GitHub release, with docs updated in the same re
 - Live frequency, mode, and PTT state on the Status page, and a confirmed Set frequency action. PacketBeam never keys the radio through Hamlib.
 - Optional Hamlib tools install (`--no-hamlib` skips it) and the [Radio control with Hamlib](docs/radio-control-hamlib.md) guide, including the Kenwood TM-D700 + Digirig + CAT cable layout.
 - Live radio control testing on the TM-D700 waits for the station owner.
+- **v0.5.1**: fixed the radio control actions, which failed because the handlers were not attached to the dashboard.
 
 ## v0.6: AI on the BBS
 

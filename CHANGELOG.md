@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1 - 2026-12-29
+
+- Fixed radio control. Saving Hamlib settings, creating or updating the rigctld service, and starting, stopping, or setting the frequency returned a server error. The handlers were nested inside another function, so the dashboard could not call them. They are part of the dashboard again. Nothing is created or started until you confirm it.
+- Upgrading keeps existing settings, passwords, AI connections, and packet engine choices, and does not start or restart Dire Wolf or LinBPQ.
+
 ## 0.5.0 - 2026-12-29
 
 Hamlib support.

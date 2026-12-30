@@ -127,7 +127,7 @@ def json_bytes(payload: dict, status: int = 200) -> tuple[int, bytes, str]:
 
 class Handler(BaseHTTPRequestHandler):
     """Handle browser and API requests for one connection."""
-    server_version = "PacketBeam/0.5.0"
+    server_version = "PacketBeam/0.5.1"
     sys_version = ""
     timeout = 30
 
@@ -1536,9 +1536,80 @@ class Handler(BaseHTTPRequestHandler):
             "issues": bbs.validate_bpq(text),
         })
 
+    def _hamlib_settings(self, data: dict) -> None:
+        """Save radio control settings. Does not create, start, or contact rigctld."""
+        models, _problem = hamlib.list_models()
+        try:
+            hamlib.save_settings(STATE_DIR, data, models or None)
+        except hamlib.HamlibError as exc:
+            self._json({"error": str(exc)}, 400)
+            return
+        except OSError as exc:
+            self._json({"error": errors.describe(f"Could not save the radio control settings in {STATE_DIR}", exc, errors.LOG_HINT)}, 500)
+            return
+        payload = hamlib_payload()
+        payload["ok"] = True
+        payload["message"] = "Radio control settings saved. Nothing was started, and no serial port was opened."
+        if payload["service"]["created"]:
+            payload["message"] += " The radio control service still uses its previous settings until you update it with Create or update service."
+        self._json(payload)
 
+    def _hamlib_service(self, data: dict) -> None:
+        """Create, start, stop, enable, disable, or remove the rigctld service on explicit request."""
+        action = str(data.get("action", ""))
+        if action not in {"create", "start", "stop", "enable", "disable", "remove"}:
+            self._json({"error": "Unknown radio control action. Use create, start, stop, enable, disable, or remove."}, 400)
+            return
+        if data.get("confirm") is not True:
+            self._json({"error": f"Confirm the {action} action for the radio control service first."}, 400)
+            return
+        if action == "create":
+            saved = hamlib.load_settings(STATE_DIR)
+            if not saved["model"]:
+                self._json({"error": "Choose a radio model and save the radio control settings before creating the service."}, 400)
+                return
+            if not saved["device"]:
+                self._json({"error": "Choose the CAT serial device and save the radio control settings before creating the service."}, 400)
+                return
+            if not hamlib.rigctld_path():
+                self._json({"error": "Cannot create the radio control service: rigctld is not installed. " + hamlib.INSTALL_HINT + "."}, 409)
+                return
+            ok, msg = engine.device_status(saved["device"]) if saved["device"].startswith("/dev/") else (True, "")
+            if not ok:
+                self._json({"error": "Cannot create the radio control service: " + msg}, 409)
+                return
+            proc = system.helper("rigctld-create", input_text=json.dumps(saved), timeout=30)
+        else:
+            proc = system.helper("rigctld-" + action, timeout=40)
+        if proc.returncode != 0:
+            self._json({"error": system._failure(proc, f"Could not {action} the radio control service")}, 500)
+            return
+        payload = hamlib_payload()
+        payload["ok"] = True
+        messages = {
+            "create": "Radio control service created. It is stopped and disabled, and will not start until you press Start.",
+            "start": "Radio control service started. rigctld now holds the CAT serial port.",
+            "stop": "Radio control service stopped. The CAT serial port is free again.",
+            "enable": "Radio control service will start at boot.",
+            "disable": "Radio control service will not start at boot.",
+            "remove": "Radio control service removed.",
+        }
+        payload["message"] = messages[action]
+        self._json(payload)
 
-
+    def _hamlib_frequency(self, data: dict) -> None:
+        """Set the radio frequency through rigctld after confirmation. Never keys the radio."""
+        if data.get("confirm") is not True:
+            self._json({"error": "Confirm the new frequency first. Nothing was changed."}, 400)
+            return
+        try:
+            hz = hamlib.parse_frequency(data.get("frequency"))
+        except hamlib.HamlibError as exc:
+            self._json({"error": str(exc)}, 400)
+            return
+        ok, message = hamlib.set_frequency(hz)
+        radio = hamlib.read_radio()
+        self._json({"ok": ok, "message": message if ok else "", "error": "" if ok else message, "radio": radio}, 200 if ok else 502)
 
 LINE_BREAKS = "\n\r\x00\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
 
@@ -2090,81 +2161,6 @@ def wait_for_start_failure(seconds: float = 6.0) -> str:
         if time.monotonic() >= deadline:
             return ""
         time.sleep(0.5)
-
-    def _hamlib_settings(self, data: dict) -> None:
-        """Save radio control settings. Does not create, start, or contact rigctld."""
-        models, _problem = hamlib.list_models()
-        try:
-            hamlib.save_settings(STATE_DIR, data, models or None)
-        except hamlib.HamlibError as exc:
-            self._json({"error": str(exc)}, 400)
-            return
-        except OSError as exc:
-            self._json({"error": errors.describe(f"Could not save the radio control settings in {STATE_DIR}", exc, errors.LOG_HINT)}, 500)
-            return
-        payload = hamlib_payload()
-        payload["ok"] = True
-        payload["message"] = "Radio control settings saved. Nothing was started, and no serial port was opened."
-        if payload["service"]["created"]:
-            payload["message"] += " The radio control service still uses its previous settings until you update it with Create or update service."
-        self._json(payload)
-
-    def _hamlib_service(self, data: dict) -> None:
-        """Create, start, stop, enable, disable, or remove the rigctld service on explicit request."""
-        action = str(data.get("action", ""))
-        if action not in {"create", "start", "stop", "enable", "disable", "remove"}:
-            self._json({"error": "Unknown radio control action. Use create, start, stop, enable, disable, or remove."}, 400)
-            return
-        if data.get("confirm") is not True:
-            self._json({"error": f"Confirm the {action} action for the radio control service first."}, 400)
-            return
-        if action == "create":
-            saved = hamlib.load_settings(STATE_DIR)
-            if not saved["model"]:
-                self._json({"error": "Choose a radio model and save the radio control settings before creating the service."}, 400)
-                return
-            if not saved["device"]:
-                self._json({"error": "Choose the CAT serial device and save the radio control settings before creating the service."}, 400)
-                return
-            if not hamlib.rigctld_path():
-                self._json({"error": "Cannot create the radio control service: rigctld is not installed. " + hamlib.INSTALL_HINT + "."}, 409)
-                return
-            ok, msg = engine.device_status(saved["device"]) if saved["device"].startswith("/dev/") else (True, "")
-            if not ok:
-                self._json({"error": "Cannot create the radio control service: " + msg}, 409)
-                return
-            proc = system.helper("rigctld-create", input_text=json.dumps(saved), timeout=30)
-        else:
-            proc = system.helper("rigctld-" + action, timeout=40)
-        if proc.returncode != 0:
-            self._json({"error": system._failure(proc, f"Could not {action} the radio control service")}, 500)
-            return
-        payload = hamlib_payload()
-        payload["ok"] = True
-        messages = {
-            "create": "Radio control service created. It is stopped and disabled, and will not start until you press Start.",
-            "start": "Radio control service started. rigctld now holds the CAT serial port.",
-            "stop": "Radio control service stopped. The CAT serial port is free again.",
-            "enable": "Radio control service will start at boot.",
-            "disable": "Radio control service will not start at boot.",
-            "remove": "Radio control service removed.",
-        }
-        payload["message"] = messages[action]
-        self._json(payload)
-
-    def _hamlib_frequency(self, data: dict) -> None:
-        """Set the radio frequency through rigctld after confirmation. Never keys the radio."""
-        if data.get("confirm") is not True:
-            self._json({"error": "Confirm the new frequency first. Nothing was changed."}, 400)
-            return
-        try:
-            hz = hamlib.parse_frequency(data.get("frequency"))
-        except hamlib.HamlibError as exc:
-            self._json({"error": str(exc)}, 400)
-            return
-        ok, message = hamlib.set_frequency(hz)
-        radio = hamlib.read_radio()
-        self._json({"ok": ok, "message": message if ok else "", "error": "" if ok else message, "radio": radio}, 200 if ok else 502)
 
 
 def hamlib_payload() -> dict:
